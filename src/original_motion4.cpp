@@ -221,6 +221,7 @@ void update_maze_spud_npc(Npc& s,IO& io){
  case maze::SpudNpcPhase::SpawnWait:{
   const auto step=maze::advance_spud_spawn_wait(s.spawn_interval,s.spawn_wait);
   s.spawn_wait=step.frames_remaining;s.phase=step.next_phase;
+  if(!step.snapshot_position)return; // original disabled-spawn early exit
   break;
  }
  case maze::SpudNpcPhase::SelectPackage:{
@@ -339,6 +340,9 @@ void update_maze_spud_npc(Npc& s,IO& io){
   break;
  }
  }
+ // 0041D48C..0041D4A9: copy the current float coordinates after
+ // dispatch, not before movement. Off-screen and disabled spawn bypass it.
+ s.previous_position=s.position;
 }
 I32 update_herding_animal(HerdAnimal& s,IO& io){
  auto& a=s.source;

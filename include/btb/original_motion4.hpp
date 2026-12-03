@@ -44,6 +44,8 @@ struct Npc {
  std::array<std::array<I32,4>,3> package_target_nodes{};
  bool has_box_target_nodes{};
  std::vector<I32> path{};
+ // Original 00510798/0051079C: committed on normal 0041CCB0 exits.
+ maze::ActorPosition previous_position{};
 };
 struct HerdAnimal {
  herding::RetailEntityRecord32 source{};

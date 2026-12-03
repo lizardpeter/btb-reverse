@@ -179,6 +179,34 @@ int main(){
   assert(s.packages[0][0].status==1);
  }
  {
+  // Directly exercise the actual phase-3 dispatcher. Normal package pickup
+  // goes from phase 2 straight to phase 4, so a playthrough need not see 3.
+  Host io;Npc s{};
+  s.phase=btb::maze::SpudNpcPhase::BeginReturnPreparation;
+  s.collision_latch=1;s.position={25.f,46.f};s.previous_position={1.f,2.f};
+  s.packages[0][0]={0,2};s.selected_package=0;s.carry_active=1;
+  update_maze_spud_npc(s,io);
+  assert(s.phase==btb::maze::SpudNpcPhase::ChooseReturnRoute);
+  assert(s.collision_latch==0&&s.carry_active==1);
+  assert(s.previous_position.x==25.f&&s.previous_position.y==46.f);
+  assert(s.packages[0][0].status==2&&io.seed==0&&io.sounds.empty()&&io.paths.empty());
+  // Same phase on an invisible screen bypasses the state handler and snapshot.
+  s.phase=btb::maze::SpudNpcPhase::BeginReturnPreparation;
+  s.collision_latch=1;s.player_screen=1;s.offscreen_wait=1;s.position={60.f,70.f};
+  update_maze_spud_npc(s,io);
+  assert(s.phase==btb::maze::SpudNpcPhase::BeginReturnPreparation&&s.collision_latch==1);
+  assert(s.offscreen_wait==0&&s.previous_position.x==25.f&&s.previous_position.y==46.f);
+  update_maze_spud_npc(s,io);
+  assert(s.phase==btb::maze::SpudNpcPhase::SelectPackage&&s.packages[0][0].status==1);
+  assert(s.previous_position.x==25.f&&s.previous_position.y==46.f);
+  // Disabled spawn also returns early; normal spawn wait snapshots position.
+  s.phase=btb::maze::SpudNpcPhase::SpawnWait;s.spawn_interval=-1;s.spawn_wait=2;
+  update_maze_spud_npc(s,io);
+  assert(s.spawn_wait==2&&s.previous_position.x==25.f&&s.previous_position.y==46.f);
+  s.spawn_interval=800;update_maze_spud_npc(s,io);
+  assert(s.spawn_wait==1&&s.previous_position.x==60.f&&s.previous_position.y==70.f);
+ }
+ {
   // Confirm source 0x0041CCB0 uses the BOX-LOCATION table's node ID,
   // rather than the 0..3 random location index as the path target.
   Host io;Npc s{};s.screen=0;s.player_screen=0;s.difficulty=2;
