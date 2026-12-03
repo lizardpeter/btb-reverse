@@ -68,8 +68,11 @@ original_herding_temporary_target_update(
         original.source_right)-original.source_left;
     const auto height=static_cast<std::int64_t>(
         original.source_bottom)-original.source_top;
-    const auto anchor_x=static_cast<std::int64_t>(original.x)-width/2;
-    const auto anchor_y=static_cast<std::int64_t>(original.y)+height/2;
+    // 416F57 restores current integer X/Y from saved +0x14/+0x18
+    // before computing the heading; the float accumulators stay live.
+    // This matters when a following animal retains older saved coordinates.
+    const auto anchor_x=static_cast<std::int64_t>(original.previous_x)-width/2;
+    const auto anchor_y=static_cast<std::int64_t>(original.previous_y)+height/2;
     if (anchor_x<std::numeric_limits<std::int32_t>::min() ||
         anchor_x>std::numeric_limits<std::int32_t>::max() ||
         anchor_y<std::numeric_limits<std::int32_t>::min() ||
@@ -89,8 +92,8 @@ original_herding_temporary_target_update(
 
     out.branch_taken=true;
     out.heading_degrees=*heading;
-    out.moved.previous_x=original.x;
-    out.moved.previous_y=original.y;
+    // The inner branch does not write the saved coordinates. The outer
+    // nonfollowing dispatcher owns their refresh.
     out.moved.x_float=motion->x;
     out.moved.y_float=motion->y;
     out.moved.x=motion->rounded_x;

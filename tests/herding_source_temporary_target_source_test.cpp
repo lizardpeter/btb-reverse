@@ -12,6 +12,7 @@ h::RetailEntityRecord32 original_fixture() {
     animal.entity_id=4;
     animal.type=static_cast<int>(h::EntityType::Rabbit);
     animal.x=200;animal.y=200;
+    animal.previous_x=200;animal.previous_y=200;
     animal.x_float=200.0f;animal.y_float=200.0f;
     animal.source_left=0;animal.source_top=0;
     animal.source_right=40;animal.source_bottom=40;
@@ -108,6 +109,17 @@ int main() {
     assert(std::fabs(outer->animal.x_float-203.9f)<0.001f);
     assert(outer->animal.temporary_target_timer==199);
     assert(outer->animal.movement_speed==3.f && outer->animal.movement_active==0);
+    // Deliberately separate the saved integer pose from the live integer
+    // and float poses. Source restores the saved pose only for heading,
+    // then accumulates movement from the live floats without changing it.
+    auto saved=original_fixture();
+    saved.previous_x=100;saved.previous_y=120;
+    saved.target_x=600;saved.target_y=140;
+    const auto restored=h::original_herding_temporary_target_update(saved);
+    assert(restored && restored->heading_degrees==90);
+    assert(restored->moved.previous_x==100&&restored->moved.previous_y==120);
+    assert(std::fabs(restored->moved.x_float-203.f)<0.001f);
+    assert(std::fabs(restored->moved.y_float-200.f)<0.001f);
     auto invalid=original_fixture();
     invalid.type=static_cast<int>(h::EntityType::GateLeft);
     assert(!h::original_herding_temporary_target_update(invalid));

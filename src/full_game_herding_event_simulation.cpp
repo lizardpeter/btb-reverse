@@ -565,9 +565,13 @@ bool HerdingEventSimulation::advance(
         }
         if(observed.source_ordered_food_and_tracking) {
             const auto& prior=candidate.entities()[probe.entity_index];
+            const bool following=candidate.followers().contains(static_cast<int>(probe.entity_index));
+            const auto saved_x=following?prior.previous_x:prior.x;
+            const auto saved_y=following?prior.previous_y:prior.y;
             if(prior.temporary_target_timer!=probe.before.temporary_target_timer ||
                prior.target_x!=probe.before.target_x || prior.target_y!=probe.before.target_y ||
-               prior.x_float!=probe.before.x_float || prior.y_float!=probe.before.y_float) {
+               prior.x_float!=probe.before.x_float || prior.y_float!=probe.before.y_float ||
+               saved_x!=probe.before.previous_x || saved_y!=probe.before.previous_y) {
                 error="native escape target did not originate in prior state or ordered food release";
                 return false;
             }

@@ -10,7 +10,7 @@ h::RetailEntityRecord32 animal(std::int32_t index,int x,int y) {
     h::RetailEntityRecord32 e{};
     e.entity_id=index;
     e.type=static_cast<int>(h::EntityType::Sheep);
-    e.x=x;e.y=y;e.x_float=static_cast<float>(x);
+    e.x=x;e.y=y;e.previous_x=x;e.previous_y=y;e.x_float=static_cast<float>(x);
     e.y_float=static_cast<float>(y);
     e.source_left=0;e.source_top=0;
     e.source_right=40;e.source_bottom=40;

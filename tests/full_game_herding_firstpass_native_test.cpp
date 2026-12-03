@@ -644,6 +644,8 @@ int main() {
             [](const auto& proof){return proof.entity_index==1;}));
         const auto& escape=observation.motion_records[1];
         auto before_outer=release_before;
+        before_outer.previous_x=before_outer.x;
+        before_outer.previous_y=before_outer.y;
         before_outer.movement_active=0;
         const auto inner=btb::herding::original_herding_temporary_target_update(before_outer);
         assert(inner);
