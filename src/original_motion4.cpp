@@ -191,7 +191,12 @@ I32 npc_step_distance(Npc& s,IO& io,I32 speed){
   throw std::out_of_range("original Spud path-index");
  const auto target=get_node(s.graphs[static_cast<std::size_t>(s.screen)],s.path[static_cast<std::size_t>(s.path_index)]);
  maze::move_actor_toward_node(s.graphs[static_cast<std::size_t>(s.screen)],target.id,s.position,speed);
- const float distance=io.actor_distance(s.position.x,s.position.y,
+ // 00423260 invokes __ftol on both actor coordinates BEFORE calling
+ // 00415D30, then truncates the returned distance. Using fractional
+ // positions here can capture a route node a full update too early.
+ const float distance=io.actor_distance(
+   static_cast<float>(static_cast<I32>(s.position.x)),
+   static_cast<float>(static_cast<I32>(s.position.y)),
    static_cast<float>(target.retail_position.x),static_cast<float>(target.retail_position.y));
  return static_cast<I32>(distance);
 }
@@ -236,13 +241,16 @@ void update_maze_spud_npc(Npc& s,IO& io){
   const auto& first=npc_node(s,s.current_node);
   s.position={static_cast<float>(first.retail_position.x),
               static_cast<float>(first.retail_position.y)};
+  // 0041CCB0 writes the half-speed animation timer even when no
+  // package is available and the NPC immediately returns to phase 0.
+  s.animation_countdown=maze::spud_carry_speed(s.difficulty)/2;
   const auto& bank=s.packages[static_cast<std::size_t>(s.screen)];
   const auto n=maze::available_spud_package_count(bank);
   if(n==0){s.phase=maze::SpudNpcPhase::SpawnWait;s.spawn_wait=s.spawn_interval;break;}
+  sound(io,0x58); // retail emits the spawn voice before the selection roll
   const auto chosen=maze::select_spud_package_by_rank(bank,static_cast<I32>(io.random32()%static_cast<U32>(n)));
   if(!chosen)throw std::runtime_error("NPC package rank unresolved");
   s.selected_package=*chosen;
-  sound(io,0x58);
   const auto location=bank[static_cast<std::size_t>(*chosen)].node_id;
   if(location<0||location>=4)
    throw std::out_of_range("original Maze Spud package location 0..3");
@@ -252,7 +260,6 @@ void update_maze_spud_npc(Npc& s,IO& io){
     :location;
   set_npc_path(s,io,target);
   s.phase=maze::SpudNpcPhase::TravelToPackage;
-  s.animation_countdown=(s.difficulty==2?2:1)/2;
   break;
  }
  case maze::SpudNpcPhase::TravelToPackage:{

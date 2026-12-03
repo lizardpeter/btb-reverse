@@ -30,3 +30,14 @@ also fixes the skipped player pickup frame and out-of-bounds direction.
 The collision distance uses four truncated coordinates as in 0041CCB0.
 Regression covers walking wrap, maximum legal pickup frame, carrying
 wrap, and direction fallback. Physical playthrough remains required.
+
+## NPC waypoint distance and spawn ordering
+
+The recovered 00423260 distance helper truncates the actor's floating-point
+coordinates before measuring the Euclidean distance to the integer target,
+then truncates the distance itself. The native coordinator now follows that
+ordering, avoiding early waypoint capture near fractional positions. The
+0041CCB0 spawn handler also initializes the animation countdown before the
+empty-package branch and emits sound 88 before consuming the selection RNG.
+Regression cases exercise a fractional waypoint boundary, empty screen, and
+sound/RNG order. These are source-backed changes, not a physical retail trace.

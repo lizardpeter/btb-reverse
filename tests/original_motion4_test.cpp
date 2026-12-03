@@ -19,14 +19,16 @@ static btb::maze::Node node(int id,int x,int y,int bits=15,int flags=0){
 struct Host final:IO {
  Input in{}; U32 seed{};
  std::vector<I32> sounds,completions,paths;
+ std::vector<std::string> npc_events;
+ std::array<float,4> last_distance_args{};
  int input_count{},spud_inputs{},resets{},recovered{},clock{};
  float player_gap{9999.f};
  bool boundary_collision{};
  Input player_input(bool spud) override{++input_count;spud_inputs+=spud;return in;}
- U32 random32() override {return seed++;}
+ U32 random32() override {npc_events.push_back("rng");return seed++;}
  void sound(I32 id,I32 priority,I32 category) override{
   assert(category==1&&((priority==10)||(priority==50)||(priority==90)));
-  sounds.push_back(id);
+  sounds.push_back(id);npc_events.push_back("sound:"+std::to_string(id));
  }
  void spud_spawn_delay_reset() override{++resets;}
  float npc_distance_to_player(const Npc&) override{return player_gap;}
@@ -34,7 +36,7 @@ struct Host final:IO {
   completions.push_back(screen*10+index);
  }
  float actor_distance(float x,float y,float tx,float ty) override{
-  return std::hypot(x-tx,y-ty);
+  last_distance_args={x,y,tx,ty};return std::hypot(x-tx,y-ty);
  }
  I32 integer_angle(I32,I32,I32,I32) override{return 90;}
  std::array<float,2> movement_delta(I32 deg,float speed) override{
@@ -235,6 +237,35 @@ int main(){
   static_assert(btb::maze::kSourceNpcSpawnFrames[0]==3000);
   static_assert(btb::maze::kSourceNpcSpawnFrames[1]==2000);
   static_assert(btb::maze::kSourceNpcSpawnFrames[2]==800);
+ }
+ {
+  // 00423260 truncates the actor coordinates, then the distance. At
+  // x=7.9 the target x=10 is still three integer pixels away.
+  Host io;Npc s{};s.phase=btb::maze::SpudNpcPhase::TravelToPackage;
+  s.graphs[0].nodes={node(0,0,10),node(1,10,10)};
+  s.path={1};s.selected_package=0;s.packages[0][0]={1,1};
+  s.position={6.9f,10.0f};s.difficulty=0;
+  update_maze_spud_npc(s,io);
+  assert(s.position.x>7.f&&s.position.x<8.f);
+  assert(io.last_distance_args[0]==7.f&&io.last_distance_args[2]==10.f);
+  assert(s.phase==btb::maze::SpudNpcPhase::TravelToPackage&&s.path_index==0);
+  assert(s.packages[0][0].status==1&&io.sounds.empty());
+  update_maze_spud_npc(s,io);
+  assert(s.phase==btb::maze::SpudNpcPhase::ChooseReturnRoute&&s.packages[0][0].status==2);
+ }
+ {
+  // The original spawn phase initializes animation even on an empty
+  // screen, and emits the voice before selecting a package by RNG.
+  Host io;Npc s{};s.phase=btb::maze::SpudNpcPhase::SelectPackage;
+  s.difficulty=2;s.spawn_interval=800;s.animation_countdown=99;
+  s.graphs[0].nodes={node(0,0,0),node(1,10,0)};
+  update_maze_spud_npc(s,io);
+  assert(s.phase==btb::maze::SpudNpcPhase::SpawnWait&&s.spawn_wait==800);
+  assert(s.animation_countdown==1&&io.npc_events.empty());
+  s.phase=btb::maze::SpudNpcPhase::SelectPackage;s.packages[0][0]={1,1};
+  update_maze_spud_npc(s,io);
+  assert(s.phase==btb::maze::SpudNpcPhase::TravelToPackage);
+  assert(io.npc_events.size()==2&&io.npc_events[0]=="sound:88"&&io.npc_events[1]=="rng");
  }
  {
   // Source 0x0041CCB0 phase 1 respawns Spud on Bob's current screen.
