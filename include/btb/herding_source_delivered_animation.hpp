@@ -40,8 +40,10 @@ original_herding_delivered_animal_animation(
         case EntityType::Duck:first=9;last_exclusive=12;break;
         default:return std::nullopt;
         }
-        if(updated.animation_frame>=last_exclusive ||
-           updated.animation_frame<first)
+        // State 99 only checks the upper bound after incrementing. A
+        // lower frame inherited from the approach animation advances
+        // normally until the wrap, rather than jumping to the home range.
+        if(updated.animation_frame>=last_exclusive)
             updated.animation_frame=first;
         advanced=true;
     }

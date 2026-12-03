@@ -1,4 +1,5 @@
 #include "btb/herding_source_home_arrival.hpp"
+#include "btb/herding_source_delivered_animation.hpp"
 
 #include <cassert>
 #include <cstdint>
@@ -18,6 +19,32 @@ static_assert(h::original_herding_within_home_radius(
     {-9,0},{0,0}));
 static_assert(!h::original_herding_within_home_radius(
     {-10,0},{0,0}));
+
+// Recovered 00416A30 state 99 checks only the incremented upper limit.
+// Exhaustively check incoming approach and home frames for all species.
+constexpr bool delivered_animation_matches_retail() {
+    constexpr h::EntityType types[]{h::EntityType::Sheep,h::EntityType::Rabbit,h::EntityType::Duck};
+    constexpr int upper[]{6,10,12},wrap[]{3,7,9};
+    for(int species=0;species<3;++species) {
+        for(int frame=0;frame<=upper[species]+1;++frame) {
+            for(int timer=0;timer<=10;++timer) {
+                h::RetailEntityRecord32 animal{};
+                animal.type=static_cast<int>(types[species]);
+                animal.behavior_state=99;
+                animal.animation_frame=frame;
+                animal.animation_frame_countdown=timer;
+                animal.direction=1;
+                auto next=h::original_herding_delivered_animal_animation(animal);
+                const int expected=timer>5?frame:(frame+1>=upper[species]?wrap[species]:frame+1);
+                if(!next||next->updated.animation_frame!=expected||
+                   next->updated.animation_frame_countdown!=(timer>5?timer-5:150)||
+                   next->updated.direction!=4||next->advanced_frame!=(timer<=5))return false;
+            }
+        }
+    }
+    return true;
+}
+static_assert(delivered_animation_matches_retail());
 
 int main() {
     for (const auto type : {

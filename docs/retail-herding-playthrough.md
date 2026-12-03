@@ -26,3 +26,25 @@ Local pre-commit probe on 145222e using the shipped data and seed 1:
 These are native source-logic results, not graphical Windows certification:
 the diagnostic intentionally observes idle managed sound and doesn't host
 DirectDraw/DirectSound or validate actual voice timing.
+
+## Multi-seed diagnostic
+
+The existing single-seed command remains supported. To run all three
+original difficulties for seeds 1 through 12, use:
+
+```
+btb_retail_herding_playthrough <installed-root>/Data/SubGame1 all 1 12
+```
+
+The diagnostic reports every failed difficulty/seed and continues through the
+remaining runs, then returns nonzero if any failed. Each attempt creates a
+fresh driver and CRT RNG. This is an expanded diagnostic capability; no new
+installed-data results are claimed until the batch is actually executed.
+
+## State-99 animation fidelity
+
+Recovered 00416A30 increments the animation frame on timer expiry and wraps
+only on the species' exclusive upper bound (6/10/12). It does not immediately
+clamp low incoming frames to the home range (3/7/9). The delivered animation
+helper now preserves that transition and compile-time regression coverage
+checks incoming frames and timer boundaries across the three species.

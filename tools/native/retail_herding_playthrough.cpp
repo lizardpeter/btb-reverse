@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <queue>
 #include <stdexcept>
 #include <string>
@@ -204,15 +205,35 @@ int play(const std::filesystem::path& data,int difficulty,unsigned seed) {
 } // namespace
 
 int main(int argc,char** argv) {
-    if(argc<3||argc>4) {
-        std::cerr<<"usage: btb_retail_herding_playthrough <SubGame1 dir> <difficulty 0..2> [seed]\n";
+    if(argc<3||argc>5) {
+        std::cerr<<"usage: btb_retail_herding_playthrough <SubGame1 dir> <difficulty 0..2|all> [first-seed] [seed-count]\n";
         return 2;
     }
     try {
-        const int difficulty=std::stoi(argv[2]);
-        const unsigned seed=argc==4?static_cast<unsigned>(std::stoul(argv[3])):1;
-        if(difficulty<0||difficulty>2)return 2;
-        return play(argv[1],difficulty,seed);
+        const std::string difficulty_arg=argv[2];
+        const bool all=difficulty_arg=="all";
+        const int difficulty=all?0:std::stoi(difficulty_arg);
+        const auto first=argc>=4?std::stoull(argv[3]):1ULL;
+        const auto count=argc==5?std::stoull(argv[4]):1ULL;
+        if(difficulty<0||difficulty>2||!count||count>100||
+           first>std::numeric_limits<unsigned>::max()||
+           count-1>std::numeric_limits<unsigned>::max()-first)return 2;
+        if(!all&&count==1)return play(argv[1],difficulty,static_cast<unsigned>(first));
+        unsigned passed=0,failed=0;
+        for(unsigned long long offset=0;offset<count;++offset) {
+            const auto seed=static_cast<unsigned>(first+offset);
+            for(int level=difficulty;level<=(all?2:difficulty);++level) {
+                try {
+                    if(play(argv[1],level,seed)==0){++passed;continue;}
+                } catch(const std::exception& e) {
+                    std::cerr<<"difficulty="<<level<<" seed="<<seed<<" error="<<e.what()<<'\n';
+                }
+                ++failed;
+                std::cerr<<"FAILED difficulty="<<level<<" seed="<<seed<<'\n';
+            }
+        }
+        std::cout<<"Pets Corner batch passed="<<passed<<" failed="<<failed<<'\n';
+        return failed?1:0;
     } catch(const std::exception& e) {
         std::cerr<<e.what()<<"\n";return 1;
     }
