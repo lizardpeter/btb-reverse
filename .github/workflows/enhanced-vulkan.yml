@@ -3,24 +3,18 @@ on:
   workflow_dispatch:
   push:
     paths:
+      # Enhanced links the same gameplay, session and codec sources as faithful.
+      # A narrow list of platform files silently missed shared-code changes.
       - 'enhanced/**'
-      - 'cmake/BTBTargets.cmake'
-      - 'runtime/win32_original_imports3.cpp'
-      - 'include/btb/win32_frame_output.hpp'
-      - 'include/btb/packed_frame_snapshot.hpp'
-      - 'include/btb/opaque_global_video.hpp'
-      - 'include/btb/frame_composition_layer.hpp'
-      - 'include/btb/native_movie_pixels.hpp'
-      - 'include/btb/packed_scene.hpp'
-      - 'include/btb/bmp_decoder.hpp'
-      - 'runtime/win32_original_game_device.cpp'
-      - 'runtime/win32_retail_print_provider.cpp'
-      - 'include/btb/win32_native_movie_surface.hpp'
-      - 'runtime/win32_native_silent_bink_provider.cpp'
-      - 'runtime/win32_native_spud_skate_movies.cpp'
-      - 'runtime/win32_native_fireworks_movie_bank.cpp'
-      - 'runtime/win32_recompiled_host.cpp'
-      - 'runtime/win32_original_directdraw.cpp'
+      - 'src/**'
+      - 'include/**'
+      - 'runtime/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - 'tools/build_reconstruction_index.py'
+      - 'tools/build_remaining_architecture.py'
+      - 'records/**'
+      - 'analysis/**'
       - '.github/workflows/enhanced-vulkan.yml'
 permissions:
   contents: read
