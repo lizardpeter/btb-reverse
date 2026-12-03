@@ -68,6 +68,10 @@ jobs:
         run: |
           g++-14 -std=c++2c -O2 -Iinclude tools/verify_retail_golf_x87.cpp src/golf_runtime.cpp -o build/reconstruction/btb_golf_x87_diagnostic
           build/reconstruction/btb_golf_x87_diagnostic
+      - name: Independently compare Pets Corner heading and steering with retail x87 instructions
+        run: |
+          g++-14 -std=c++2c -O2 -Iinclude tools/verify_retail_herding_x87.cpp -o build/reconstruction/btb_herding_x87_diagnostic
+          build/reconstruction/btb_herding_x87_diagnostic
       - name: Build reconstruction
         run: cmake --build build/reconstruction --parallel
       - name: Independently compare native Bink1 PCM16 against FFmpeg
