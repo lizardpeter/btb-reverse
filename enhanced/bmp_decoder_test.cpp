@@ -145,6 +145,21 @@ int main(){
     if(decode_bmp(truncated,out,error)||out.width)return fail("truncated BMP accepted");
     auto bad_palette=make(1,1,8,0,p4,{9,0,0,0},{},4);
     if(decode_bmp(bad_palette,out,error))return fail("out-of-range palette accepted");
+    // A one-bit image cannot declare four palette entries, even if its
+    // actual pixel index is otherwise valid.
+    auto oversized_indexed_palette=make(1,1,1,0,p4,{0,0,0,0},{},4);
+    if(decode_bmp(oversized_indexed_palette,out,error)||out.width||!out.bgra.empty())
+        return fail("oversized indexed palette accepted");
+    // Tiny files advertising a maximum-budget image must fail preflight.
+    auto huge_header=make(4096,4096,24,0,{}, {0,0,0,0});
+    if(decode_bmp(huge_header,out,error)||out.width||!out.bgra.empty()||
+       error!="truncated BMP pixel rows")return fail("large truncated image accepted",error);
+    auto empty_rle=make(1,1,8,1,p4,{},{},4);
+    if(decode_bmp(empty_rle,out,error)||out.width||!out.bgra.empty()||
+       error!="invalid compressed BMP data size")return fail("empty RLE accepted",error);
+    auto overflowing_rle_size=rle8;put32(overflowing_rle_size,34,0xffffffffu);
+    if(decode_bmp(overflowing_rle_size,out,error)||out.width||!out.bgra.empty()||
+       error!="invalid compressed BMP data size")return fail("oversized RLE data accepted",error);
     auto bad_masks=make(1,1,16,3,{}, {0,0,0,0},{0xf800,0xf800,0x001f});
     if(decode_bmp(bad_masks,out,error))return fail("overlapping masks accepted");
     auto bad_compression=make(1,1,24,4,{}, {0,0,0,0});

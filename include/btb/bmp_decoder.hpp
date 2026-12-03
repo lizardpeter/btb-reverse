@@ -157,6 +157,8 @@ inline bool decode_bmp(std::span<const std::uint8_t> bytes,
     if(bpp<=8)palette_count=colors_used?colors_used:(std::size_t{1}<<bpp);
     else if(colors_used)palette_count=colors_used;
     if(palette_count>256)return fail("BMP palette exceeds 256 entries");
+    if(bpp<=8 && palette_count>(std::size_t{1}<<bpp))
+        return fail("BMP palette exceeds indexed bit-depth capacity");
     const std::size_t palette_entry_bytes=core?3:4;
     if(palette_count) {
         if(!range(palette_offset,palette_count*palette_entry_bytes,limit) ||
@@ -170,6 +172,22 @@ inline bool decode_bmp(std::span<const std::uint8_t> bytes,
     if(bpp<=8 && palette_count==0)return fail("indexed BMP has no color table");
     if(pixel_offset>limit || pixel_offset<palette_offset+palette_count*palette_entry_bytes)
         return fail("invalid BMP pixel-data offset");
+
+    // Validate the complete byte range before allocating the decoded image.
+    // A tiny malformed file can otherwise request a 64 MiB pixel buffer.
+    const bool compressed=compression==kRle8 || compression==kRle4;
+    const std::size_t available=limit-pixel_offset;
+    const std::uint64_t stride64=((std::uint64_t(w)*bpp+31)/32)*4;
+    const std::uint64_t total64=stride64*h;
+    if(compressed) {
+        if((image_size && image_size>available) ||
+           (image_size?image_size:available)<2)
+            return fail("invalid compressed BMP data size");
+    } else {
+        if(total64>available)return fail("truncated BMP pixel rows");
+        if(image_size && (image_size<total64 || image_size>available))
+            return fail("BMP image-size field does not cover its pixel rows");
+    }
 
     DecodedBitmap decoded;
     decoded.width=w;decoded.height=h;decoded.bits_per_pixel=bpp;
@@ -186,9 +204,8 @@ inline bool decode_bmp(std::span<const std::uint8_t> bytes,
         put(x,h-1-file_y,c[0],c[1],c[2],c[3]);return true;
     };
 
-    if(compression==kRle8 || compression==kRle4) {
+    if(compressed) {
         const std::size_t end=image_size?std::size_t(pixel_offset)+image_size:limit;
-        if(end>limit || end<pixel_offset)return fail("invalid compressed BMP data size");
         if(palette_count)for(std::uint32_t y=0;y<h;++y)for(std::uint32_t x=0;x<w;++x)
             (void)put_index(x,y,0);
         std::size_t pos=pixel_offset;
@@ -233,17 +250,8 @@ inline bool decode_bmp(std::span<const std::uint8_t> bytes,
         }
         if(!ended)return fail("BMP RLE stream has no end-of-bitmap marker");
     } else {
-        const std::uint64_t row_bits=std::uint64_t(w)*bpp;
-        const std::uint64_t stride64=((row_bits+31)/32)*4;
-        const std::uint64_t total64=stride64*h;
-        if(stride64>std::numeric_limits<std::size_t>::max() ||
-           total64>std::numeric_limits<std::size_t>::max() ||
-           total64>limit-pixel_offset)
-            return fail("truncated BMP pixel rows");
+        // Preflight above bounds the stride and total by the actual file size.
         const auto stride=static_cast<std::size_t>(stride64);
-        const auto total=static_cast<std::size_t>(total64);
-        if(image_size && (image_size<total || image_size>limit-pixel_offset))
-            return fail("BMP image-size field does not cover its pixel rows");
         for(std::uint32_t fy=0;fy<h;++fy) {
             const auto* row=bytes.data()+pixel_offset+std::size_t(fy)*stride;
             const auto y=top_down?fy:(h-1-fy);
