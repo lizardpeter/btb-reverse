@@ -7,6 +7,9 @@ namespace h=btb::herding;
 int main() {
     h::FollowerList ordinary;
     h::RetailTrackedTargetSlots tracked;
+    assert(!ordinary.contains(-1)&&!ordinary.remove(-1)&&!ordinary.add(-1));
+    assert(!tracked.contains(-1)&&!tracked.remove(-1));
+    assert(tracked.first_vacant()==0&&ordinary.count()==0);
     assert(ordinary.add(3));
     assert(ordinary.add(6));
     assert(tracked.route_for(3,ordinary)==

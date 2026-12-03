@@ -91,6 +91,10 @@ public:
         if (entity.behavior_state!=0) {
             // State 1 and both home-route state groups are handled
             // by the independent original state jump table.
+            // 416A9D decrements the timer before the behavior jump table,
+            // including state 1, home routes and delivered state 99.
+            if(result.entity.temporary_target_timer>0)
+                --result.entity.temporary_target_timer;
             result.branch=CoveredAnimalBranch::InactiveBehaviorState;
             return result;
         }
@@ -103,26 +107,22 @@ public:
                 return result;
             }
             result.entity=temporary->moved;
-            if (!temporary->branch_taken) {
-                // The final 1 -> 0 countdown tick returns to the
-                // otherwise-unrecovered ordinary state-zero dispatch.
-                // The timer transition is real, but the complete
-                // animal step is not covered by this coordinator.
-                result.branch=CoveredAnimalBranch::UncoveredOriginalBranch;
+            if (temporary->branch_taken) {
+                result.branch=temporary->early_return
+                    ? CoveredAnimalBranch::TemporaryTargetCleared
+                    : CoveredAnimalBranch::TemporaryTargetMoving;
+                // Both outcomes terminate original animal update.
                 return result;
             }
-            result.branch=temporary->early_return
-                ? CoveredAnimalBranch::TemporaryTargetCleared
-                : CoveredAnimalBranch::TemporaryTargetMoving;
-            // Both outcomes terminate original animal update.
-            return result;
+            // 1 -> 0 resumes the regular dispatch on the SAME tick.
+            // Covered tracked/admission branches must remain reachable.
         }
 
         const auto membership=tracked_.route_for(
             original_entity_index,ordinary_followers);
         if (membership==RetailTrackedRoute::TrackedTargetApproach) {
             const auto approached=original_herding_follower_approach(
-                entity,source_species_point,shared_random);
+                result.entity,source_species_point,shared_random);
             if (!approached) {
                 result.branch=CoveredAnimalBranch::InvalidSourceState;
                 return result;

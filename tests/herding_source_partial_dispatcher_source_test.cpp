@@ -40,24 +40,26 @@ int main() {
     assert(!source.tracked().contains(3));
 
     // The retail update first decrements a 1-tick target to zero.
-    // That exposes ordinary follower logic, which this partial
-    // dispatcher rightly classifies as uncovered, not invalid.
+    // That exposes ordinary follower registration on the same tick.
     auto last_tick=animal(3,100,100);
     last_tick.temporary_target_timer=1;
     last_tick.target_x=900;
     last_tick.target_y=900;
     const auto expired=source.advance(
-        3,last_tick,ordinary,{200,100},rng);
+        3,last_tick,ordinary,{250,100},rng);
     assert(expired.branch==
            h::CoveredAnimalBranch::UncoveredOriginalBranch);
-    assert(!expired.covered());
+    assert(!expired.covered()); // exactly 150: registration unavailable
     assert(expired.entity.temporary_target_timer==0);
     assert(expired.entity.x==100 && expired.entity.y==100);
 
     // With no temporary target, original ordinary-follower table
     // registers the animal for tracked approach when distance <150.
     auto sheep=animal(3,100,100);
-    auto registered=source.advance(3,sheep,ordinary,{200,100},rng);
+    auto registration_tick=sheep;
+    registration_tick.temporary_target_timer=1;
+    auto registered=source.advance(3,registration_tick,ordinary,{200,100},rng);
+    assert(registered.entity.temporary_target_timer==0);
     assert(registered.branch==
            h::CoveredAnimalBranch::RegisteredTrackedTarget);
     assert(registered.remaining_to_register==0);
@@ -70,7 +72,8 @@ int main() {
     // animal must take the source <30 approach branch, not register
     // again or enter unrelated autonomous free roaming.
     const auto approaching=source.advance(
-        3,sheep,ordinary,{200,100},rng);
+        3,registration_tick,ordinary,{200,100},rng);
+    assert(approaching.entity.temporary_target_timer==0);
     assert(approaching.branch==
            h::CoveredAnimalBranch::TrackedTargetApproaching);
     assert(approaching.entity.behavior_state==0);
@@ -84,7 +87,9 @@ int main() {
     // ordinary followers (0x50AF14), is removed. The source writes
     // behavior +0x50=1 and burns exactly one otherwise unused rand.
     auto close=animal(3,180,100);
+    close.temporary_target_timer=1;
     const auto arrived=source.advance(3,close,ordinary,{200,100},rng);
+    assert(arrived.entity.temporary_target_timer==0);
     assert(arrived.branch==
            h::CoveredAnimalBranch::TrackedTargetArrived);
     assert(arrived.entity.behavior_state==1);
@@ -97,8 +102,11 @@ int main() {
 
     // Next original update must hand state 1 to the source home-route
     // dispatcher. Do not re-register it as an ordinary follower.
+    auto route=arrived.entity;
+    route.temporary_target_timer=2;
     const auto next=source.advance(
-        3,arrived.entity,ordinary,{200,100},rng);
+        3,route,ordinary,{200,100},rng);
+    assert(next.entity.temporary_target_timer==1);
     assert(next.branch==h::CoveredAnimalBranch::InactiveBehaviorState);
     assert(!source.tracked().contains(3));
 

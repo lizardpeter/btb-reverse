@@ -7,6 +7,7 @@ FollowerList::FollowerList() noexcept {
 }
 
 bool FollowerList::contains(std::int32_t entity_index) const noexcept {
+    if (entity_index < 0) return false; // -1 is a vacant slot, not an entity
     for (const auto value : slots_) {
         if (value == entity_index) {
             return true;
@@ -29,6 +30,7 @@ bool FollowerList::add(std::int32_t entity_index) noexcept {
 }
 
 bool FollowerList::remove(std::int32_t entity_index) noexcept {
+    if (entity_index < 0) return false;
     for (auto& value : slots_) {
         if (value == entity_index) {
             value = -1;

@@ -59,6 +59,7 @@ struct RetailTrackedTargetSlots {
 
     [[nodiscard]] constexpr bool contains(
         std::int32_t entity_index) const noexcept {
+        if (entity_index<0) return false; // never match a vacant slot
         for (const auto value:slot) {
             if (value==entity_index) return true;
         }
@@ -67,6 +68,7 @@ struct RetailTrackedTargetSlots {
 
     [[nodiscard]] constexpr bool remove(
         std::int32_t entity_index) noexcept {
+        if (entity_index<0) return false;
         for (auto& value:slot) {
             if (value==entity_index) {
                 value=-1;
