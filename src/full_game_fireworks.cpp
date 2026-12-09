@@ -240,6 +240,7 @@ ActivityFrameOutput FireworksDriver::advance(
             return output;
         }
         pre_show_movie_open_=true;
+        output.input_processing_gate=false;  // 004142BD DisableInputProcessing
         output.audio.push_back({AudioOperation::StopBackingTrack});
         editor_.internal_state=InternalState::PreShowMoviePlayback;
         // The native renderer clears the now-empty editor surface as retail
@@ -256,6 +257,7 @@ ActivityFrameOutput FireworksDriver::advance(
         // The original global Bink service has already BinkClosed on
         // true EOS. No extra activity-owned close should affect a later movie.
         pre_show_movie_open_=false;
+        output.input_processing_gate=true;  // 004142F4 EnableInputProcessing
         const auto finish=fireworks::pre_show_movie_completion_action();
         editor_.internal_state=finish.next_state;
         if(finish.stop_all_managed_sounds)

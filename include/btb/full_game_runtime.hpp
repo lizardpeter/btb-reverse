@@ -175,6 +175,10 @@ struct Audio {
     int arbitration_class{};
     bool input_interruptible{};
     int named_profiles{};
+    // StartBackingTrack only: RunMainGameFlow's menu music (entername.wav,
+    // actselectintro.wav) is CSound_Play(0,0) - once; PlayActivityMusicByIndex
+    // uses CSound_Play(0,1) - DSBPLAY_LOOPING.
+    bool play_once{};
 };
 struct ProgressMutation {
     progress::Slot slot{};
@@ -257,6 +261,9 @@ struct ActivityFrameInput {
 };
 
 struct ActivityFrameOutput {
+    // Explicit EnableInputProcessing/DisableInputProcessing (00408440/50)
+    // calls inside an activity that does not enable input every frame.
+    std::optional<bool> input_processing_gate{};
     std::vector<Draw> draws{};
     std::vector<Audio> audio{};
     std::vector<ProgressMutation> progress_writes{};
@@ -411,6 +418,9 @@ struct GameFrame {
 class GameRoot {
 public:
     [[nodiscard]] const GameGlobals& globals() const noexcept { return globals_; }
+    // Retail global 0x0043ED14, read by PollDirectInputAndUpdateState after
+    // the game-flow update to decide whether a click plays Data\ui\click.wav.
+    [[nodiscard]] bool input_processing_gate() const noexcept { return input_processing_gate_; }
     [[nodiscard]] GameGlobals& globals() noexcept { return globals_; }
 
     void install(ActivityId id, std::unique_ptr<ActivityDriver> driver);
@@ -521,6 +531,8 @@ private:
     std::size_t startup_video_index_{};
     bool startup_video_opened_{};
     bool profile_intro_music_pending_{};
+    bool input_processing_gate_{true};  // 0x0043ED14, InitializeDirectInput sets 1
+    void update_input_processing_gate(const GameFrame& frame) noexcept;
 };
 
 } // namespace btb::full_game

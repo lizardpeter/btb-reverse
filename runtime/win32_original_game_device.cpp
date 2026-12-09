@@ -14,6 +14,7 @@ bool Win32OriginalGameDevice::observe(
     bool backing=false;
     if(!audio_.observe_backing(backing,error))return false;
     out.backing_track_playing=backing;
+    if(!audio_.observe_click(out.ui_click_playing,error))return false;
     // The real Bink provider services decode/timing before the restored
     // original 68-state game dispatch reads movie-completion status.
     return bink_.service(out.global_movie_finished,error);

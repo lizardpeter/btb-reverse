@@ -98,8 +98,10 @@ public:
             if (!out.managed.playing[i]) slot_playing_[i] = false;
             out.any_managed_voice_playing |= out.managed.playing[i];
         }
+        if (backing_ && backing_until_ && clock_.ms >= backing_until_) backing_ = false;
         out.backing_track_playing = backing_;
         out.global_movie_finished = movie_open_ && clock_.ms >= movie_until_;
+        out.ui_click_playing = clock_.ms < click_until_;
         error.clear();
         return true;
     }
@@ -155,7 +157,8 @@ public:
             break;
         case K::StartBackingWav:
             backing_ = true;
-            event(sounds, first_sound, "play", tag);
+            backing_until_ = e.play_once ? clock_.ms + len : 0;
+            event(sounds, first_sound, e.play_once ? "play" : "loop", tag);
             break;
         case K::StopBackingWav:
             backing_ = false;
@@ -167,6 +170,10 @@ public:
             break;
         case K::StopActivityLoopWav:
             loop_tag_.clear();
+            break;
+        case K::PlayUiClick:
+            click_until_ = clock_.ms + len;
+            event(sounds, first_sound, "play", tag);
             break;
         }
         error.clear();
@@ -243,6 +250,8 @@ private:
     std::string loop_tag_;
     bool backing_ = false, movie_open_ = false;
     std::uint32_t movie_until_ = 0;
+    std::uint32_t backing_until_ = 0;  // 0: looping
+    std::uint32_t click_until_ = 0;
 };
 
 // State-driven script shared with tools/retail_emu/scripts.py:
@@ -276,6 +285,23 @@ struct Runner {
     bool done() const { return index >= steps.size(); }
 
     // Applies this frame's scripted input before the game advances.
+    bool name_entry = false;
+    static unsigned dik_for_vk(unsigned vk) {
+        static constexpr unsigned letters[26]{0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32,
+                                              0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C};
+        if (vk >= 'A' && vk <= 'Z') return letters[vk - 'A'];
+        switch (vk) {
+        case 0x0D: return 0x1C;
+        case 0x1B: return 0x01;
+        case 0x20: return 0x39;
+        case 0x08: return 0x0E;
+        case 0x25: return 0xCB;
+        case 0x26: return 0xC8;
+        case 0x27: return 0xCD;
+        case 0x28: return 0xD0;
+        default: return 0;
+        }
+    }
     void step(btb::full_game::NativeHostInput& input, int& px, int& py, int state, std::uint32_t ms, int frame) {
         if (release_mouse) input.release_mouse();
         release_mouse = false;
@@ -308,9 +334,19 @@ struct Runner {
                 const unsigned vk = s[1].size() == 1 && op == "char"
                                         ? static_cast<unsigned>(std::toupper(static_cast<unsigned char>(s[1][0])))
                                         : static_cast<unsigned>(std::stoul(s[1], nullptr, 0));
-                input.key_down(vk, false);
-                if (op == "char") input.character(s[1].size() == 1 ? static_cast<unsigned>(s[1][0]) : vk);
-                release_keys.push_back(vk);
+                const unsigned scan = dik_for_vk(vk);
+                if (op == "char" && name_entry) {
+                    // The Win32 host queues WM_CHAR with its scan code here.
+                    // Unshifted key: Windows translates letters to lowercase.
+                    const unsigned c = s[1].size() == 1
+                                           ? static_cast<unsigned>(std::tolower(static_cast<unsigned char>(s[1][0])))
+                                           : vk;
+                    (void)input.queue_name_key(c == 0x08 ? 8 : c, scan);
+                } else {
+                    input.key_down(vk, false, scan);
+                    if (op == "char") input.character(s[1].size() == 1 ? static_cast<unsigned>(s[1][0]) : vk);
+                    release_keys.push_back(vk);
+                }
                 ++index;
                 return;
             } else if (op == "mark") {
@@ -460,6 +496,7 @@ int main(int argc, char** argv) {
             states << (last_state < 0 ? "" : ",") << "[" << f << "," << clock.ms << "," << state << "]";
             last_state = state;
         }
+        script.name_entry = game.accepts_native_name_input();
         script.step(input, px, py, state, clock.ms, f);
         if (!script.error.empty()) {
             failure = script.error;

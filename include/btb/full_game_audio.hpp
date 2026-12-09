@@ -55,6 +55,9 @@ enum class SoundEffectKind {
     PlayDirectSample,
     EnsureActivityLoopWav,
     StopActivityLoopWav,
+    // PollDirectInputAndUpdateState's shared Data\ui\click.wav CSound
+    // (0x004FBF8C), played with CSound_Play(0,0) on a new click.
+    PlayUiClick,
 };
 
 struct SoundEffect {
@@ -62,6 +65,7 @@ struct SoundEffect {
     int slot{-1};
     int sound_id{-1};
     std::string filename{};
+    bool play_once{};  // StartBackingWav: no DSBPLAY_LOOPING
 };
 
 struct AudioFramePlan {

@@ -96,6 +96,8 @@ def main():
     re_dir.mkdir(exist_ok=True)
     subprocess.run([sys.executable, str(HERE / "run.py"), str(a.root), "--frames", str(a.max_frames),
                     "--out", str(orig_dir), "--script", str(a.script), "--seconds", "1200"], check=False)
+    import shutil
+    shutil.rmtree(re_dir / "profiles", ignore_errors=True)  # every run starts with no saved players
     subprocess.run([str(a.rebuild), str(a.root), str(a.script), str(a.max_frames), str(re_dir / "trace.json"),
                     str(re_dir / "profiles")], check=False)
     orig = json.loads((orig_dir / "trace.json").read_text())

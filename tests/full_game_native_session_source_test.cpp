@@ -422,6 +422,11 @@ int main() {
         "btb_original_native_session_source";
     fs::remove_all(directory);
     verify_all_retail_instruction_media(directory);
+    // 0042A87E starts the authentic activity-select intro music on every
+    // Activity Select setup; the session refuses to fake a missing WAV.
+    touch(directory,"Data/music/actselectintro.wav");
+    // PollDirectInputAndUpdateState plays the shared click.wav on new clicks.
+    touch(directory,"Data/ui/click.wav");
     touch(directory,"data/movies/bink_5.bik");
     touch(directory,"data/movies/bink_0.bik");
     touch(directory,"Data/movies/start_0.bik");
@@ -1294,6 +1299,7 @@ int main() {
         touch(directory,"Data/ui/credits1.bmp");
         touch(directory,"Data/ui/credits2.bmp");
         touch(directory,"Data/sound/options_intro.wav");
+        touch(directory,"Data/ui/click.wav");
         auto game=std::make_unique<GameRoot>();
         assert(game->select_profile(0));
         assert(game->install_pregame_front_end_pair(State::GolfPregameSetup,std::make_unique<Instruction>()));

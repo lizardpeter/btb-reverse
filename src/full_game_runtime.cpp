@@ -540,7 +540,44 @@ GameFrame GameRoot::advance(const ActivityFrameInput& sample) {
     help_hover_=over;
     if(!result.effects.draws.empty()&&result.kind!=FrameKind::Intercept)
         last_presentable_draws_=result.effects.draws;
+    update_input_processing_gate(result);
     return result;
+}
+
+void GameRoot::update_input_processing_gate(const GameFrame& frame) noexcept {
+    // OpenGlobalBinkMovie (00408F43) disables input processing.
+    if(frame.original_startup_sequence_movie_path||frame.original_scene_set_movie_path||
+       frame.original_completion_movie_path||frame.original_global_intro_movie_index) {
+        input_processing_gate_=false;
+        return;
+    }
+    if(frame.effects.input_processing_gate) {
+        input_processing_gate_=*frame.effects.input_processing_gate;
+        return;
+    }
+    // Every other caller of EnableInputProcessing (00408440) runs on each
+    // update of its screen: the nine non-Fireworks activity updates,
+    // UpdateGenericUIScreenInteraction (activity select, choosers, pregame
+    // and replay screens) and UpdatePlayerProfileScreen. Contextual help
+    // replaces the game-flow dispatch and enables nothing.
+    if(frame.kind==FrameKind::Intercept||!frame.dispatch.dispatch)return;
+    using game_flow::StateKind;
+    const auto& state=*frame.dispatch.dispatch;
+    switch(state.kind){
+    case StateKind::ActivityRun:
+        if(frame.activity&&*frame.activity!=ActivityId::Fireworks)input_processing_gate_=true;
+        break;
+    case StateKind::PregameUpdate:
+    case StateKind::ChooserUpdate:
+    case StateKind::ReplayUpdate:
+        input_processing_gate_=true;
+        break;
+    default:
+        if(state.state==game_flow::State::ActivitySelectUpdate||
+           (state.state==game_flow::State::PlayerProfileAndNameEntry&&!name_entry_))
+            input_processing_gate_=true;
+        break;
+    }
 }
 
 GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
@@ -876,10 +913,9 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 // Retail case 0 loads name signs and starts entername.wav
                 // immediately after UpdateStartupVideoSequence completes.
                 set_outer_state(game_flow::State::PlayerProfileAndNameEntry);
-                result.effects.audio.push_back({
-                    AudioOperation::StartBackingTrack,
-                    "Data/music/entername.wav"
-                });
+                Audio music{AudioOperation::StartBackingTrack,"Data/music/entername.wav"};
+                music.play_once=true;  // 0042A52A CSound_Play(0,0)
+                result.effects.audio.push_back(music);
                 result.state_changed = true;
             }
         }
@@ -968,10 +1004,9 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
     }
     if (state.state == game_flow::State::PlayerProfileAndNameEntry &&
         profile_intro_music_pending_) {
-        result.effects.audio.push_back({
-            AudioOperation::StartBackingTrack,
-            "Data/music/entername.wav"
-        });
+        Audio music{AudioOperation::StartBackingTrack,"Data/music/entername.wav"};
+        music.play_once=true;  // 0042A52A CSound_Play(0,0)
+        result.effects.audio.push_back(music);
         profile_intro_music_pending_ = false;
     }
     if (state.state == game_flow::State::PlayerProfileAndNameEntry && name_entry_) {
@@ -1105,6 +1140,11 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 return result;
             }
             activity_select_initialized_ = true;
+            // 0042A87E: CSoundManager_Create(0x51C2B4,"Data\music\
+            // actselectintro.wav") then the shared tail's CSound_Play(0,0).
+            Audio music{AudioOperation::StartBackingTrack,"Data/music/actselectintro.wav"};
+            music.play_once=true;
+            result.effects.audio.push_back(music);
             globals_.dispatcher.current_state =
                 static_cast<int>(game_flow::State::ActivitySelectUpdate);
             result.kind = FrameKind::FrontEndInitialized;

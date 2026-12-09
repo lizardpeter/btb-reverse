@@ -42,6 +42,7 @@ public:
     [[nodiscard]] bool apply(
         const ResolvedSoundEffect& effect,std::string& error);
     [[nodiscard]] bool observe_backing(bool& playing,std::string& error);
+    [[nodiscard]] bool observe_click(bool& playing,std::string& error);
     // Borrowed device; native movie voice AddRefs before using it.
     [[nodiscard]] IDirectSound8* device_for_native_bink_pcm() const noexcept {
         return sound_;
@@ -64,6 +65,7 @@ private:
     IDirectSound8* sound_{};
     std::array<IDirectSoundBuffer*,sound::kManagedSlotCount> slots_{};
     IDirectSoundBuffer* backing_{};
+    IDirectSoundBuffer* click_{};  // 0x004FBF8C, created once like InitializeDirectInput
     IDirectSoundBuffer* activity_loop_{};
     std::filesystem::path activity_loop_file_{};
     std::vector<IDirectSoundBuffer*> samples_{};

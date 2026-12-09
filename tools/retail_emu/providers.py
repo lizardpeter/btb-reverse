@@ -16,6 +16,9 @@ from btb_emu import (CD_DRIVE, CD_LABEL, EXE_RELATIVE, GuestExit, HEAP_BASE, Jum
 
 WM_SIZE, WM_ACTIVATE, WM_QUIT = 0x0005, 0x0006, 0x0012
 
+from scripts import VK_TO_DIK  # noqa: E402  (US keyboard layout)
+DIK_TO_VK = {dik: vk for vk, dik in VK_TO_DIK.items()}
+
 
 def stdcall(n):
     def wrap(fn):
@@ -697,13 +700,25 @@ class Providers:
 
     @stdcall(3)
     def user32__MapVirtualKeyExA(self, emu, argp):
-        return emu.arg(argp, 0)
+        code, kind = emu.arg(argp, 0), emu.arg(argp, 1)
+        if kind in (1, 3):  # MAPVK_VSC_TO_VK(_EX): US layout scan -> VK
+            return DIK_TO_VK.get(code, 0)
+        if kind == 0:       # MAPVK_VK_TO_VSC
+            return VK_TO_DIK.get(code, 0)
+        if kind == 2:       # MAPVK_VK_TO_CHAR
+            return code if 0x30 <= code <= 0x5A or code == 0x20 else 0
+        return 0
 
     @stdcall(6)
     def user32__ToAsciiEx(self, emu, argp):
         vk, out = emu.arg(argp, 0), emu.arg(argp, 3)
-        if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39 or vk == 0x20:
-            emu.uc.mem_write(out, struct.pack("<H", vk + (32 if 0x41 <= vk <= 0x5A else 0)))
+        state = bytes(emu.uc.mem_read(emu.arg(argp, 2), 256)) if emu.arg(argp, 2) else bytes(256)
+        shift = bool(state[0x10] & 0x80)
+        if 0x41 <= vk <= 0x5A:
+            emu.uc.mem_write(out, struct.pack("<H", vk if shift else vk + 32))
+            return 1
+        if 0x30 <= vk <= 0x39 or vk in (0x20, 0x08, 0x0D):
+            emu.uc.mem_write(out, struct.pack("<H", vk))
             return 1
         return 0
 

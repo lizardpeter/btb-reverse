@@ -156,6 +156,8 @@ NativeSessionFrame NativeGameSession::tick(
     const bool replay_underlay=replay_screen&&root_.globals().menu.replay_active_latch;
     if(entry_state==S::SpudSkateInit)skate_snapshot_valid_=false;
 
+    const bool play_ui_click=primary_input_pulse&&root_.input_processing_gate()&&
+                             !physical.ui_click_playing;
     auto game = root_.advance(input);
     frame.prepared.game = game;
 
@@ -348,12 +350,32 @@ NativeSessionFrame NativeGameSession::tick(
        !device_.set_original_volume(*frame.prepared.game.effects.original_volume_percent,error)){
         fail(frame,PhysicalPresentationStage::SubmitAudio,error);return frame;
     }
+    // PollDirectInputAndUpdateState (0040893F..00408965) detects the click
+    // after the previous game-flow update and plays the shared click.wav
+    // CSound unless it is still playing or input processing (0x0043ED14) is
+    // disabled; the game reacts to that click in the next update. The host
+    // samples the click at the start of this frame, so the click sound
+    // precedes this frame's game audio and uses the gate as left by the
+    // previous update.
+    if(play_ui_click) {
+        ResolvedSoundEffect click{{SoundEffectKind::PlayUiClick,-1,-1,"Data/ui/click.wav"},
+                                  effects_.assets().resolve("Data/ui/click.wav")};
+        if(!click.source->found()) {
+            fail(frame,PhysicalPresentationStage::AssetResolve,"original Data/ui/click.wav missing");
+            return frame;
+        }
+        if(!device_.apply_sound(click,error)) {
+            fail(frame,PhysicalPresentationStage::SubmitAudio,error);
+            return frame;
+        }
+    }
     for (const auto& command : frame.prepared.resources.sound) {
         if (!device_.apply_sound(command,error)) {
             fail(frame,PhysicalPresentationStage::SubmitAudio,error);
             return frame;
         }
     }
+
 
     // Global Bink modes 13/14 decode directly into the common display
     // surface during device.observe(). If the original dispatcher is
