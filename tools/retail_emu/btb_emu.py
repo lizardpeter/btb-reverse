@@ -32,6 +32,10 @@ RETAIL_SHA256 = "c6e35972af53e972382f095ac3eaf13e00efbe1573a0fbfeccd39c2eff388b0
 EXE_RELATIVE = "Exe/Bob the Builder - Bob Builds a Park.exe"
 CD_DRIVE = "D"
 CD_LABEL = "BTB-BBP"
+# A full install: the installer copies Exe\ (exe, error.txt, tune.wav) and
+# the CD's data folders into one directory, which the game's cwd-relative
+# paths (e.g. the pregame walkthrough reader) depend on.
+INSTALL_DIR = "C:\\BTB"
 
 # Guest address map (the image itself occupies 0x00400000..).
 STACK_BASE, STACK_SIZE = 0x00100000, 0x00100000
@@ -120,7 +124,7 @@ class Emulator:
         self.next_handle = 0x1000
         self.last_error = 0
         self.clock_ms = 100_000
-        self.cwd = f"{CD_DRIVE}:\\Exe"
+        self.cwd = INSTALL_DIR
         self.surfaces: dict[int, Surface] = {}
         self.dcs: dict[int, dict] = {}
         self.frame = 0
@@ -134,6 +138,7 @@ class Emulator:
         self.vtables: dict[str, int] = {}
         self.last_mmio_path = ""
         self.recent: list[str] = []
+        self.buffer_sources: dict[int, str] = {}
         self._load_image()
         self._setup_segments()
         self._bind_imports()
@@ -142,9 +147,18 @@ class Emulator:
 
     # ------------------------------------------------------------------ host fs
     def resolve_host(self, guest: str) -> Path | None:
-        """Case-insensitive lookup of a guest path inside the game root."""
+        """Case-insensitive lookup of a guest path inside the game root.
+
+        D: is the CD (the root itself). C:\\BTB is the installed copy: the
+        CD's Exe\\ folder merged over the CD root."""
         text = guest.replace("\\", "/")
+        install = INSTALL_DIR.replace("\\", "/").lower() + "/"
+        if text.lower().startswith(install) or text.lower() == install[:-1]:
+            rest = text[len(install):]
+            return self.resolve_host(f"{CD_DRIVE}:/Exe/{rest}") or self.resolve_host(f"{CD_DRIVE}:/{rest}")
         if len(text) >= 2 and text[1] == ":":
+            if text[0].upper() != CD_DRIVE:
+                return None
             text = text[2:]
         parts = [p for p in text.split("/") if p not in ("", ".")]
         node = self.root
@@ -176,7 +190,9 @@ class Emulator:
         host = self.resolve_host(self.absolute_guest(guest))
         if host is None:
             return guest.replace("\\", "/")
-        return host.relative_to(self.root).as_posix()
+        tag = host.relative_to(self.root).as_posix()
+        # Exe\ files are the install folder's own: name them like the CD root.
+        return tag[4:] if tag.lower().startswith("exe/") and tag.count("/") == 1 else tag
 
     # ------------------------------------------------------------------ memory
     def _load_image(self):

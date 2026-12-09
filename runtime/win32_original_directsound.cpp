@@ -142,6 +142,7 @@ void Win32OriginalDirectSound::shutdown() noexcept {
     }
     release_buffer(backing_);
     release_buffer(click_);
+    release_buffer(sting_);
     release_buffer(activity_loop_);
     activity_loop_file_.clear();
     for (auto*& sample : samples_) {
@@ -377,6 +378,13 @@ bool Win32OriginalDirectSound::apply(
         return true;
     }
 
+    if (kind==SoundEffectKind::StopLoadingSting) {
+        if(sting_){
+            const auto hr=sting_->Stop();
+            if(FAILED(hr)){error=hr_error("Stop original loading sting",hr);return false;}
+        }
+        error.clear();return true;
+    }
     if (kind==SoundEffectKind::StopActivityLoopWav) {
         release_buffer(activity_loop_);
         activity_loop_file_.clear();
@@ -431,6 +439,14 @@ bool Win32OriginalDirectSound::apply(
             return false;
         }
         return play_once(activity_loop_,true,error);
+    }
+    if (kind==SoundEffectKind::LoopLoadingSting) {
+        if(!sting_ && !create_wave_buffer(effect.source->absolute_path,sting_,error))return false;
+        const auto rewind=sting_->SetCurrentPosition(0);
+        if(FAILED(rewind)){error=hr_error("Rewind original loading sting",rewind);return false;}
+        const auto gain=sting_->SetVolume(music_attenuation_);
+        if(FAILED(gain)){error=hr_error("SetVolume original loading sting",gain);return false;}
+        return play_once(sting_,true,error);
     }
     if (kind==SoundEffectKind::PlayUiClick) {
         if(!click_ && !create_wave_buffer(effect.source->absolute_path,click_,error))return false;

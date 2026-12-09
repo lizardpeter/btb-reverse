@@ -121,11 +121,15 @@ def main():
 
     # Sounds, as ordered tags.
     o_s = [t for _, t in sound_list(orig)]
-    r_s = [s[2] for s in reb["sounds"] if s[1] == "play"]
+    r_s = [s[2] for s in reb["sounds"] if s[1] in ("play", "loop")]
     lines.append("## Sounds started")
     lines.append(f"- original ({len(o_s)}): {', '.join(o_s[:40])}")
     lines.append(f"- rebuild ({len(r_s)}): {', '.join(r_s[:40])}")
-    lines.append("- **match**" if o_s == r_s else "- **DIFFERENT**")
+    if o_s == r_s:
+        lines.append("- **match**")
+    else:
+        k = next((i for i, (x, y) in enumerate(zip(o_s, r_s)) if x != y), min(len(o_s), len(r_s)))
+        lines.append(f"- **DIFFERENT** from #{k}: original {o_s[k:k + 4]} vs rebuild {r_s[k:k + 4]}")
     lines.append("")
 
     # Screens at each mark.

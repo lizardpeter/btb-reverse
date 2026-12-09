@@ -171,6 +171,11 @@ public:
         case K::StopActivityLoopWav:
             loop_tag_.clear();
             break;
+        case K::LoopLoadingSting:
+            event(sounds, first_sound, "loop", tag);
+            break;
+        case K::StopLoadingSting:
+            break;
         case K::PlayUiClick:
             click_until_ = clock_.ms + len;
             event(sounds, first_sound, "play", tag);
@@ -449,6 +454,9 @@ int main(int argc, char** argv) {
     setup.root = root;
     setup.profile_dir = profile_dir;
     setup.random = &random;
+    // tools/retail_emu's fixed wall clock makes the original's time(NULL)
+    // return this value; seed the same startup stream.
+    setup.startup_time = 1028635200;
     setup.movies.make_spud_skate_movies = [] { return std::make_unique<fg::NativeSpudSkateMovieBank>(); };
     setup.movies.open_fireworks_pre_show = [&](const fs::path& movie, std::string& error) {
         return device.open_global_movie(movie, error);

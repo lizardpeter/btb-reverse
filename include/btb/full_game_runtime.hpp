@@ -166,6 +166,11 @@ enum class AudioOperation {
     // voice 0x12E and, once it has finished, one follow-up chosen by the
     // number of named profiles (Audio::named_profiles).
     RetailProfileIntroduction,
+    // BeginLoadingCursorAnimation (00407960) loops the shared
+    // data\sound\sting_1_out.wav CSound (0x0051C2B8) while an activity
+    // initializes; each activity stops it on its first update.
+    StartLoadingSting,
+    StopLoadingSting,
 };
 struct Audio {
     AudioOperation operation{};
@@ -532,6 +537,7 @@ private:
     bool startup_video_opened_{};
     bool profile_intro_music_pending_{};
     bool input_processing_gate_{true};  // 0x0043ED14, InitializeDirectInput sets 1
+    bool loading_sting_playing_{};
     void update_input_processing_gate(const GameFrame& frame) noexcept;
 };
 

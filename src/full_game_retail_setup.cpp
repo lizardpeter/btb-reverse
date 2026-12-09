@@ -126,7 +126,9 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
     // Original address 0042A2C0 state 04: screen 1 is the activity
     // selection hit-area table, and bitmap source slot 2 is the authored
     // activity-select background (separate 23-entry bitmap namespace).
+    const auto shared_runtime = seed_generic_ui_runtime(catalog, setup.startup_time);
     auto chooser = std::make_unique<ActivitySelectDriver>(catalog, std::vector<int>(10, 0));
+    chooser->use_shared_runtime(shared_runtime);
     if (!chooser->configure_backdrop(bitmaps, 2)) {
         error = "original activity-select bitmap source slot 2 absent";
         return false;
@@ -139,6 +141,7 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
         const auto index = static_cast<std::size_t>(entry.screen);
         auto driver = make_original_pregame_screen_driver(catalog, bitmaps, entry.setup, 0,
                                                           std::vector<int>(catalog.counts[index], 0));
+        if (driver) driver->use_shared_runtime(shared_runtime);
         if (!driver || !game.install_pregame_front_end_pair(entry.setup, std::move(driver))) {
             error = "retail pregame screen could not be bound";
             return false;
@@ -151,15 +154,16 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
     struct MenuBackdrop {
         game_flow::State setup;
         std::optional<std::size_t> background;
+        std::optional<int> intro_voice;  // RunMainGameFlow chooser update cases
     };
     constexpr std::array<MenuBackdrop, 7> menu_backdrops{{
-        {game_flow::State::DinoChooserSetup, 8},
-        {game_flow::State::MusicChooserSetup, 22},
-        {game_flow::State::SpudChooserSetup, 9},
-        {game_flow::State::AdventureChooserSetup, 12},
-        {game_flow::State::PlayAgainYesNoSetup, std::nullopt},
-        {game_flow::State::PlayAgainDifficultySetup, std::nullopt},
-        {game_flow::State::FireworksReplayChoiceSetup, std::nullopt},
+        {game_flow::State::DinoChooserSetup, 8, 0x12},        // 0042ADA8
+        {game_flow::State::MusicChooserSetup, 22, 0x17},      // 0042C46E
+        {game_flow::State::SpudChooserSetup, 9, 0x1C},        // 0042B259
+        {game_flow::State::AdventureChooserSetup, 12, 0x0C},  // 0042B8A9
+        {game_flow::State::PlayAgainYesNoSetup, std::nullopt, std::nullopt},
+        {game_flow::State::PlayAgainDifficultySetup, std::nullopt, std::nullopt},
+        {game_flow::State::FireworksReplayChoiceSetup, std::nullopt, std::nullopt},
     }};
     for (const auto& mapping : menu_backdrops) {
         const auto* spec = generic_front_end_pair_for_state(mapping.setup);
@@ -170,6 +174,8 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
         const auto index = static_cast<std::size_t>(spec->screen);
         auto driver = std::make_unique<GenericUiScreenDriver>(catalog, spec->screen,
                                                               std::vector<int>(catalog.counts[index], 0));
+        driver->use_shared_runtime(shared_runtime);
+        if (mapping.intro_voice) driver->configure_chooser_intro_voice(*mapping.intro_voice);
         const bool backdrop_ok = mapping.background ? driver->configure_backdrop(bitmaps, *mapping.background)
                                                     : driver->configure_retail_replay_backdrop(mapping.setup);
         if (!backdrop_ok || !game.install_generic_front_end_pair(mapping.setup, std::move(driver))) {

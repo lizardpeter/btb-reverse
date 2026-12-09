@@ -427,6 +427,8 @@ int main() {
     touch(directory,"Data/music/actselectintro.wav");
     // PollDirectInputAndUpdateState plays the shared click.wav on new clicks.
     touch(directory,"Data/ui/click.wav");
+    // BeginLoadingCursorAnimation loops the loading sting at every activity init.
+    touch(directory,"Data/sound/sting_1_out.wav");
     touch(directory,"data/movies/bink_5.bik");
     touch(directory,"data/movies/bink_0.bik");
     touch(directory,"Data/movies/start_0.bik");
@@ -1350,7 +1352,8 @@ int main() {
         for(const auto* asset:{"Data/ui/original.bmp","Data/ui/helpred.bmp",
             "Data/ui/help cursor.bmp","Data/ui/options/optionsscreen.bmp",
             "Data/ui/options/pointer.bmp","Data/sound/help_intro.wav",
-            "Data/sound/help_hover.wav","Data/sound/options_intro.wav"})
+            "Data/sound/help_hover.wav","Data/sound/options_intro.wav",
+            "Data/sound/sting_1_out.wav"})
             touch(directory,asset);
         auto game=std::make_unique<GameRoot>();
         assert(game->select_profile(0));

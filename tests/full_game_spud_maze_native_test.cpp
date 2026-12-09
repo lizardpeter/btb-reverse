@@ -106,6 +106,9 @@ int main() {
                 assert(sprite.source_rectangle->top==0);
                 assert(sprite.source_rectangle->bottom==83);
             }
+        // Retail: each activity update first stops the loading sting.
+        assert(step.effects.audio.front().operation==fg::AudioOperation::StopLoadingSting);
+        step.effects.audio.erase(step.effects.audio.begin());
         assert(!step.effects.audio.empty());
         assert(step.effects.audio[0].operation==fg::AudioOperation::StartBackingTrack);
         assert(step.effects.audio[0].source_asset=="Data/music/Skateboardfix.wav");

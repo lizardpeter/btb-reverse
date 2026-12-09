@@ -136,6 +136,9 @@ int main() {
     assert(frame.effects.draws[0].source_asset ==
            "Data\\SubGame1\\bk)1_revised_01.bmp");
     assert(frame.effects.draws[0].destination_clip);
+    // Retail: each activity update first stops the loading sting.
+    assert(frame.effects.audio.front().operation==AudioOperation::StopLoadingSting);
+    frame.effects.audio.erase(frame.effects.audio.begin());
     assert(frame.effects.audio.size()==2);
     assert(frame.effects.audio[0].operation ==
            AudioOperation::StartBackingTrack);

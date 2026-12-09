@@ -32,6 +32,9 @@ struct RetailGameSetup {
     retail::OriginalRetailRandom* random{};// one process-wide CRT rand stream
     RetailMovieProviders movies{};
     int selected_profile{-1};              // -1: retail startup movies first
+    // WinMain's srand(time(NULL)) value (004027E1), which seeds the
+    // initial hover-voice indices before srand(GetTickCount()).
+    std::uint32_t startup_time{};
 };
 
 struct RetailGameConfiguration {

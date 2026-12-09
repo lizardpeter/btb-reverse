@@ -1,5 +1,7 @@
 #pragma once
 
+#include "btb/retail_crt_random.hpp"
+
 #include "btb/full_game_audio.hpp"
 #include "btb/full_game_resources.hpp"
 #include "btb/full_game_runtime.hpp"
@@ -40,6 +42,10 @@ public:
 
     [[nodiscard]] const AudioEffectPlanner& audio() const noexcept {
         return audio_;
+    }
+    // CSound_GetFreeBuffer's rand() comes from the game's single CRT stream.
+    void set_original_random(retail::OriginalRetailRandom* random) noexcept {
+        audio_.set_original_random(random);
     }
     [[nodiscard]] const OriginalAssetResolver& assets() const noexcept {
         return resolver_;

@@ -212,6 +212,14 @@ AudioFramePlan AudioEffectPlanner::plan(
             }
             break;
 
+        case AudioOperation::StartLoadingSting:
+            frame.operations.push_back({SoundEffectKind::LoopLoadingSting, -1, -1,
+                                        "Data/sound/sting_1_out.wav"});
+            break;
+        case AudioOperation::StopLoadingSting:
+            frame.operations.push_back({SoundEffectKind::StopLoadingSting});
+            break;
+
         case AudioOperation::RetailProfileIntroduction: {
             // 0042A572: PlayManagedSoundById(0x12E,0x5A,1) every frame; the
             // enable byte +0x7FA is cleared right after, so it plays once.
@@ -275,6 +283,7 @@ bool AudioEffectPlanner::play_managed(AudioFramePlan& frame, ManagedSoundObserva
             environment.acquired_group_load_succeeds =
                 observed.next_managed_load_succeeds;
 
+            const auto playing_before = environment.group_is_playing;
             const auto played = sound::play_managed_sound(
                 manager_, environment, id, priority, arbitration_class);
             frame.managed_results.push_back(played);
@@ -310,6 +319,19 @@ bool AudioEffectPlanner::play_managed(AudioFramePlan& frame, ManagedSoundObserva
                 });
             }
 
+            // Each CSound_Play that finds the voice's one buffer already
+            // playing makes CSound_GetFreeBuffer draw rand() (0040434B). A
+            // freshly loaded buffer is idle for the first call only; a failed
+            // load leaves no buffer and GetFreeBuffer returns before rand().
+            if (random_ && played.slot >= 0 && played.low_level_play_calls > 0 &&
+                !(played.load_attempted && !environment.acquired_group_load_succeeds)) {
+                const bool fresh = played.load_attempted || played.released_slot.has_value();
+                bool busy = !fresh && playing_before[static_cast<std::size_t>(played.slot)];
+                for (int i = 0; i < played.low_level_play_calls; ++i) {
+                    if (busy) (void)random_->next_rand();
+                    busy = true;
+                }
+            }
             // The retail helper calls CSound::Play twice on new groups,
             // once when acquiring and once in PlayManagedSoundById.
             for (int i = 0; i < played.low_level_play_calls; ++i) {

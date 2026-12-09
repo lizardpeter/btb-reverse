@@ -128,6 +128,9 @@ data\subgamegolf\wendy.bmp
     assert(step.effects.draws[13].source_asset=="data\\subgamegolf\\flag.bmp");
     assert(step.effects.draws[13].source_rectangle->left==0);
     assert(step.effects.draws[15].source_asset=="data\\subgamegolf\\clown.bmp");
+    // Retail: each activity update first stops the loading sting.
+    assert(step.effects.audio.front().operation==AudioOperation::StopLoadingSting);
+    step.effects.audio.erase(step.effects.audio.begin());
     assert(step.effects.audio.size()==2);
     assert(step.effects.audio[0].source_asset=="Data/music/golf.wav");
     assert(step.effects.audio[1].sound_id==123 && step.effects.audio[1].input_interruptible);

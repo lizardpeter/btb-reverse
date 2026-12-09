@@ -1360,6 +1360,17 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             return result;
         }
         initialized_activity_ = activity->id;
+        // RunMainGameFlow's init cases (e.g. Dino 0042B088): 0x0051C33C=1,
+        // BeginLoadingCursorAnimation loops the loading sting, the activity
+        // initializer runs, then EndLoadingCursorAnimation.
+        result.effects.audio.insert(result.effects.audio.begin(),
+                                    Audio{AudioOperation::StartLoadingSting});
+        loading_sting_playing_=true;
+        if(activity->id==ActivityId::Squirrel) {
+            // InitializeSquirrelActivity stops it itself (00425767).
+            result.effects.audio.push_back(Audio{AudioOperation::StopLoadingSting});
+            loading_sting_playing_=false;
+        }
         shared_back_hover_=false;
         pending_confirmed_leave_=false;
         // 00411C80 and 0040B7E0 initialize the completion return to 4.
@@ -1440,6 +1451,13 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
     // activity's own placement/shot interaction.
     if(shared_back_click)effective_input.click_pulse=false;
     result.effects = drivers_[index]->advance(effective_input);
+    if(loading_sting_playing_) {
+        // Each activity update's startup branch stops the sting before its
+        // own music or opening voice (e.g. Dino 0040A37A, Band 00420113).
+        result.effects.audio.insert(result.effects.audio.begin(),
+                                    Audio{AudioOperation::StopLoadingSting});
+        loading_sting_playing_=false;
+    }
     if(!result.effects.fatal_error&&!result.effects.save_and_unload&&
        !result.effects.next_outer_state&&shared_back){
         if(!result.effects.retain_original_global_movie_pixels) {

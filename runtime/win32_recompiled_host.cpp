@@ -35,6 +35,7 @@
 #include "btb/win32_original_main_window_proc.hpp"
 #include <algorithm>
 #include <array>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -158,6 +159,7 @@ struct Host {
         setup.profile_dir=profile_dir;
         setup.random=&original_game_random;
         setup.selected_profile=selected_profile;
+        setup.startup_time=static_cast<std::uint32_t>(std::time(nullptr));  // 004027E1
         // The x64 host uses five native reconstructed Bink streams;
         // x86 retains the original DLL for comparison. Both require
         // actual decoded DD7 buffers (not fabricated frame numbers).

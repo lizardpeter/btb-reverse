@@ -335,18 +335,26 @@ class Bink:
 
     @stdcall(2)
     def binkw32__BinkOpen(self, emu, argp):
+        if emu.arg(argp, 1) & 0x04000000:  # BINKFROMMEMORY: arg is the file image
+            data = emu.arg(argp, 0)
+            head = bytes(emu.uc.mem_read(data, 44))
+            tag = emu.buffer_sources.get(data, f"<memory {data:#x}>")
+            return self._open(emu, tag, head)
         name = emu.cstr(emu.arg(argp, 0))
         host = emu.resolve_host(emu.absolute_guest(name))
         tag = emu.relative_tag(name)
         if host is None or not host.is_file():
             emu.trace.files.append(("missing", tag))
+            emu.trace.log.append(f"BinkOpen missing {name!r} arg={emu.arg(argp,0):#x} flags={emu.arg(argp,1):#x} (cwd {emu.cwd})")
             return 0
-        head = host.open("rb").read(44)
+        emu.trace.files.append(("read", tag))
+        return self._open(emu, tag, host.open("rb").read(44))
+
+    def _open(self, emu, tag, head):
         frames, width, height, rate, div = (struct.unpack_from("<I", head, o)[0] for o in (8, 20, 24, 28, 32))
         handle = emu.alloc(0x200)
         emu.uc.mem_write(handle, struct.pack("<7I", width, height, frames, 1, 0, rate, div))
         self.movies[handle] = {"tag": tag, "start": emu.clock_ms, "frames": frames, "rate": rate, "div": div or 1}
-        emu.trace.files.append(("read", tag))
         emu.trace.movies.append((emu.frame, "open", tag, frames))
         return handle
 
@@ -723,7 +731,12 @@ class Com:
     @stdcall(2)
     def IDirectDrawSurface7_GetSurfaceDesc(self, emu, argp):
         s = self._surface(emu, emu.arg(argp, 0))
-        self._write_desc(emu, emu.arg(argp, 1), s)
+        desc = emu.arg(argp, 1)
+        size = emu.read_u32(desc)
+        emu.trace.log.append(f"GetSurfaceDesc dwSize={size:#x}") if size != 0x7C else None
+        if size != 0x7C:
+            return 0x80070057  # DDERR_INVALIDPARAMS: DirectDraw validates dwSize
+        self._write_desc(emu, desc, s)
         return 0
 
     @stdcall(5)

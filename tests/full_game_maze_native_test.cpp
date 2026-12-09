@@ -139,6 +139,9 @@ END
     assert(intro.effects.draws[3].color_keyed);
     assert(intro.effects.draws[3].x==182);
     assert(intro.effects.draws[3].y==203);
+    // Retail: each activity update first stops the loading sting.
+    assert(intro.effects.audio.front().operation==fg::AudioOperation::StopLoadingSting);
+    intro.effects.audio.erase(intro.effects.audio.begin());
     assert(intro.effects.audio.size()==4);
     assert(intro.effects.audio[0].operation==fg::AudioOperation::EnsureActivityLoop);
     assert(intro.effects.audio[0].source_asset=="Data/SubGameMaze/lofty engine.wav");
@@ -232,7 +235,7 @@ END
     pickup_game.set_outer_state(State::MazeInit);
     assert(pickup_game.advance({}).kind==fg::FrameKind::ActivityInitialized);
     auto pickup=pickup_game.advance({.elapsed_centiseconds=100});
-    assert(pickup.effects.audio.size()==4);
+    assert(pickup.effects.audio.size()==5);  // loading-sting stop + 4
     pickup=pickup_game.advance({.elapsed_centiseconds=200});
     assert(actual->boxes().remaining==4);
     pickup=pickup_game.advance({.elapsed_centiseconds=300});

@@ -66,6 +66,7 @@ private:
     std::array<IDirectSoundBuffer*,sound::kManagedSlotCount> slots_{};
     IDirectSoundBuffer* backing_{};
     IDirectSoundBuffer* click_{};  // 0x004FBF8C, created once like InitializeDirectInput
+    IDirectSoundBuffer* sting_{};  // 0x0051C2B8, loading sting
     IDirectSoundBuffer* activity_loop_{};
     std::filesystem::path activity_loop_file_{};
     std::vector<IDirectSoundBuffer*> samples_{};

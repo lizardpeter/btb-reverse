@@ -80,6 +80,7 @@ bool GenericUiScreenDriver::initialize(
     }
 
     ui_state_ = {};
+    chooser_intro_pending_ = chooser_intro_voice_.has_value();
     pregame_narration_stage_=pregame_setup_
         ? initial_retail_pregame_narration_stage(*pregame_setup_) : 0;
     if (screen_ == front_end::Screen::ActivitySelect) {
@@ -96,6 +97,20 @@ bool GenericUiScreenDriver::initialize(
             front_end::initialize_replacement_runtime(
                 table[i],initial_random_draws_[i]));
     }
+    if (shared_runtime_) {
+        auto& rows = shared_runtime_->screens.at(static_cast<std::size_t>(index));
+        if (rows.size() != table.size()) {
+            error = "shared generic UI runtime table is malformed";
+            initialized_ = false;
+            return false;
+        }
+        // 00429150: per visit only the hover delay and secondary frame reset.
+        for (auto& row : rows) {
+            row.hover_animation_delay = front_end::kGenericUiHoverAnimationDelay;
+            row.secondary_animation_frame = 0;
+        }
+        replacements_ = rows;
+    }
     initialized_ = true;
     error.clear();
     return true;
@@ -109,7 +124,7 @@ void GenericUiScreenDriver::synchronize_finale_gate(
     }
 }
 
-ActivityFrameOutput GenericUiScreenDriver::advance(
+ActivityFrameOutput GenericUiScreenDriver::advance_frame(
     const ActivityFrameInput& input) {
 
     ActivityFrameOutput result;
@@ -120,6 +135,11 @@ ActivityFrameOutput GenericUiScreenDriver::advance(
     // The caller supplies the real 23-entry source index for this state.
     if (backdrop_) {
         result.draws.push_back(*backdrop_);
+    }
+    if(chooser_intro_pending_) {
+        chooser_intro_pending_=false;
+        result.audio.push_back({AudioOperation::StopManagedSounds});
+        result.audio.push_back({AudioOperation::ManagedSoundId,{},*chooser_intro_voice_,0x32,1,true});
     }
     if(pregame_setup_) {
         if(const auto voice=advance_retail_pregame_narration(

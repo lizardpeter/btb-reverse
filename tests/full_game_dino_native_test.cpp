@@ -99,6 +99,9 @@ int main() {
             "Data/SubGameDino/Dino/Raptor/Easy/background.bmp"));
         assert(draw_has(frame.effects,"Data/SubGameDino/Bob.bmp"));
         assert(draw_has(frame.effects,"Data/SubGameDino/ellis.bmp"));
+        // Retail: each activity update first stops the loading sting.
+        assert(frame.effects.audio.front().operation==btb::full_game::AudioOperation::StopLoadingSting);
+        frame.effects.audio.erase(frame.effects.audio.begin());
         assert(frame.effects.audio.size()>=2);
         assert(frame.effects.audio[0].source_asset=="Data/music/dinosaur.wav");
         assert(frame.effects.audio[1].sound_id==188 && frame.effects.audio[1].input_interruptible);

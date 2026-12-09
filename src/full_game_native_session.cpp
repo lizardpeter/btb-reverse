@@ -304,6 +304,7 @@ NativeSessionFrame NativeGameSession::tick(
         frame.walkthrough_closed = true;
     }
 
+    effects_.set_original_random(input.original_random);
     frame.prepared = effects_.prepare(
         std::move(game),physical.managed,
         primary_input_pulse,secondary_input_pulse);

@@ -11,8 +11,8 @@ import struct
 import time
 
 import com
-from btb_emu import (CD_DRIVE, CD_LABEL, EXE_RELATIVE, GuestExit, HEAP_BASE, Jump, VIRT_BASE,
-                     VIRT_SIZE)
+from btb_emu import (CD_DRIVE, CD_LABEL, EXE_RELATIVE, INSTALL_DIR, GuestExit, HEAP_BASE, Jump,
+                     VIRT_BASE, VIRT_SIZE)
 
 WM_SIZE, WM_ACTIVATE, WM_QUIT = 0x0005, 0x0006, 0x0012
 
@@ -36,9 +36,9 @@ def ret(value, n):
 
 
 INVALID_HANDLE = 0xFFFFFFFF
-# The retail installer's only key: the installed Exe folder (data stays on the CD).
+# The retail installer's only key: the full-install folder.
 REGISTRY = {
-    "HKLM\\Software\\BBC Multimedia\\Bob the Builder - Bob Builds a Park\\1.0.0\\Install Path": f"{CD_DRIVE}:\\Exe",
+    "HKLM\\Software\\BBC Multimedia\\Bob the Builder - Bob Builds a Park\\1.0.0\\Install Path": INSTALL_DIR,
 }
 GENERIC_WRITE = 0x40000000
 
@@ -64,7 +64,7 @@ class Providers:
                     dll, sym = name.split("__", 1)
                     self.table[(dll, sym)] = getattr(owner, name)
         self.command_line = emu.alloc(256)
-        emu.uc.mem_write(self.command_line, f'"{CD_DRIVE}:\\Exe\\Bob the Builder - Bob Builds a Park.exe"\0'.encode())
+        emu.uc.mem_write(self.command_line, f'"{INSTALL_DIR}\\Bob the Builder - Bob Builds a Park.exe"\0'.encode())
         env = b"PATH=C:\\WINDOWS\0\0"
         self.env_a = emu.alloc(len(env))
         emu.uc.mem_write(self.env_a, env)
@@ -196,7 +196,7 @@ class Providers:
     @stdcall(3)
     def kernel32__GetModuleFileNameA(self, emu, argp):
         out, size = emu.arg(argp, 1), emu.arg(argp, 2)
-        text = (f"{CD_DRIVE}:\\" + EXE_RELATIVE.replace("/", "\\")).encode()[:size - 1]
+        text = (INSTALL_DIR + "\\" + EXE_RELATIVE.split("/")[-1]).encode()[:size - 1]
         emu.uc.mem_write(out, text + b"\0")
         return len(text)
 
@@ -469,6 +469,7 @@ class Providers:
             return emu.new_handle(FileHandle(None, bytearray(self.saved_files[key]), False, tag))
         if host is None or not host.is_file():
             emu.trace.files.append(("missing", tag))
+            emu.trace.log.append(f"CreateFile missing {name!r}")
             emu.last_error = 2
             return INVALID_HANDLE
         emu.trace.files.append(("read", tag))
@@ -482,6 +483,8 @@ class Providers:
             emu.last_error = 6
             return 0
         chunk = bytes(handle.data[handle.pos:handle.pos + count])
+        if handle.pos == 0:
+            emu.buffer_sources[buf] = handle.tag  # for BINKFROMMEMORY opens
         handle.pos += len(chunk)
         emu.uc.mem_write(buf, chunk)
         if done:
