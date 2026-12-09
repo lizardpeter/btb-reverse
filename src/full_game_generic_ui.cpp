@@ -1,5 +1,6 @@
 #include "btb/full_game_generic_ui.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 
@@ -80,9 +81,10 @@ bool GenericUiScreenDriver::initialize(
     }
 
     ui_state_ = {};
-    chooser_intro_pending_ = chooser_intro_voice_.has_value();
+    chooser_intro_pending_ = false;  // armed by the outer chooser setup
     pregame_narration_stage_=pregame_setup_
         ? initial_retail_pregame_narration_stage(*pregame_setup_) : 0;
+    walkthrough_voice_.reset();
     if (screen_ == front_end::Screen::ActivitySelect) {
         finale_gate = progress::update_finale_gate_from_progress(
             finale_gate,record);
@@ -124,6 +126,28 @@ void GenericUiScreenDriver::synchronize_finale_gate(
     }
 }
 
+void GenericUiScreenDriver::apply_walkthrough_hover_voice(
+    const ActivityFrameInput& input,ActivityFrameOutput& out) {
+    // 00428120: with the cursor over the walkthrough Bink (x 50..364,
+    // y 141..349) and no managed voice playing, play 0x446FD8 at priority
+    // 0x5A, class 1, input-interruptible. Nine update cases call it after
+    // the entry narration and before UpdateGenericUIScreenInteraction;
+    // Squirrel (0042C1C0) calls it after the interaction.
+    if(!walkthrough_voice_||!input.pointer_position_valid)return;
+    const int x=input.pointer_x,y=input.pointer_y;
+    if(!(x>0x31&&x<0x16d&&y>0x8c&&y<0x15e))return;
+    const bool squirrel=*pregame_setup_==game_flow::State::SquirrelPregameSetup;
+    const std::size_t seen=squirrel?out.audio.size():std::min(narration_audio_end_,out.audio.size());
+    bool playing=input.managed_sound_playing;
+    for(std::size_t i=0;i<seen;++i) {
+        if(out.audio[i].operation==AudioOperation::StopManagedSounds)playing=false;
+        if(out.audio[i].operation==AudioOperation::ManagedSoundId)playing=true;
+    }
+    if(playing)return;
+    out.audio.insert(out.audio.begin()+static_cast<std::ptrdiff_t>(seen),
+                     Audio{AudioOperation::ManagedSoundId,{},*walkthrough_voice_,0x5a,1,true});
+}
+
 ActivityFrameOutput GenericUiScreenDriver::advance_frame(
     const ActivityFrameInput& input) {
 
@@ -146,7 +170,13 @@ ActivityFrameOutput GenericUiScreenDriver::advance_frame(
                 *pregame_setup_,pregame_narration_stage_,input.managed_sound_playing)) {
             result.audio.push_back({AudioOperation::StopManagedSounds});
             result.audio.push_back({AudioOperation::ManagedSoundId,{},*voice,90,1,true});
+            // The update case stores the narration id in 0x446FD8 as it
+            // plays it (Fireworks' 0x1F2 lead-in is the exception).
+            if(*voice!=0x1F2)walkthrough_voice_=*voice;
         }
+        // 0042BF0C writes 499 to 0x446FD8 on every Fireworks update frame.
+        if(*pregame_setup_==game_flow::State::FireworksPregameSetup)walkthrough_voice_=499;
+        narration_audio_end_=result.audio.size();
     }
     const auto index = static_cast<std::size_t>(screen_);
     const auto& records = catalog_.replacements[index].records;

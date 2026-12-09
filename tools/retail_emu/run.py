@@ -76,6 +76,7 @@ def main():
         "log": trace.log,
         "states": trace.states,
         "clock": trace.clock,
+        "rand": trace.rand,
         "marks": [[label, frame, ms] for label, frame, ms, _ in trace.marks],
         "script_done": getattr(script, "done", None),
     }

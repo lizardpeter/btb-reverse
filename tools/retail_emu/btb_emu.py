@@ -48,6 +48,8 @@ VIRT_BASE, VIRT_SIZE = 0x30000000, 0x10000000
 EXIT_ADDR = THUNK_BASE + THUNK_SIZE - 16
 
 RUN_ACTIVE_GAME_FRAME = 0x00402440
+CRT_RAND = 0x0042FFC4          # rand(); its state is the global below
+CRT_RAND_STATE = 0x00447558
 
 
 class GuestExit(Exception):
@@ -101,6 +103,7 @@ class Trace:
     states: list = field(default_factory=list)   # (frame, ms, state) on change
     marks: list = field(default_factory=list)    # (label, frame, ms, pixels)
     clock: list = field(default_factory=list)    # ms at the start of each frame
+    rand: list = field(default_factory=list)     # (frame, caller) per rand() call
 
 
 class Emulator:
@@ -145,6 +148,7 @@ class Emulator:
         self._bind_imports()
         self.uc.hook_add(UC_HOOK_CODE, self._on_thunk, begin=THUNK_BASE, end=THUNK_BASE + THUNK_SIZE - 1)
         self.uc.hook_add(UC_HOOK_CODE, self._on_frame, begin=RUN_ACTIVE_GAME_FRAME, end=RUN_ACTIVE_GAME_FRAME)
+        self.uc.hook_add(UC_HOOK_CODE, self._on_rand, begin=CRT_RAND, end=CRT_RAND)
 
     # ------------------------------------------------------------------ host fs
     def resolve_host(self, guest: str) -> Path | None:
@@ -344,6 +348,10 @@ class Emulator:
             self.input_script(self, self.frame)
         if self.max_frames and self.frame > self.max_frames:
             uc.emu_stop()
+
+    def _on_rand(self, uc, address, size, _):
+        esp = uc.reg_read(UC_X86_REG_ESP)
+        self.trace.rand.append((self.frame, self.read_u32(esp)))
 
     # ------------------------------------------------------------------ helpers
     def read_u32(self, addr: int) -> int:

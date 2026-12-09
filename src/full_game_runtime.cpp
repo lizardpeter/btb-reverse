@@ -378,8 +378,14 @@ void GameRoot::consume_pregame_action(
         default:break;
         }
     }
-    if (choice.skate_immediate_start) {
-        globals_.spud_skate_start_latch = true;
+    // 0042AF19/0042B624/0042BC89/0042C5B9 (and Golf/Spud Maze, which jump
+    // into the Maze/Skate handlers): Back to a chooser sets 0x51C32C so the
+    // chooser does not replay its startup movie; Skate's -2 Start does too.
+    const auto* pair = retail_pregame_for_state(update);
+    if (choice.skate_immediate_start ||
+        (choice.leaves_to_parent && pair &&
+         pair->back != game_flow::State::ActivitySelectSetup)) {
+        globals_.chooser_movie_skip_latch = true;
     }
     if (choice.next_state) {
         globals_.dispatcher.current_state =
@@ -1225,6 +1231,26 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             generic_front_end_initialized_[key] = true;
             globals_.dispatcher.current_state =
                 static_cast<int>(update_state);
+            if (menu) {
+                if (const auto movie =
+                        retail_chooser_startup_movie_index(menu->setup)) {
+                    // Chooser setup: with 0x51C32C clear, step the state
+                    // back, enter global movie mode 14 and open the
+                    // activity's startup Bink; 0x51C314=1 makes the update
+                    // state's first frame play the chooser intro voice.
+                    // Either way the latch is cleared.
+                    const bool play_movie = !globals_.chooser_movie_skip_latch;
+                    globals_.chooser_movie_skip_latch = false;
+                    driver->arm_chooser_intro(play_movie);
+                    if (play_movie) {
+                        result.original_global_intro_movie_index = *movie;
+                        globals_.dispatcher.current_state =
+                            static_cast<int>(setup_state);
+                        globals_.dispatcher.generic_screen_mode = 14;
+                        globals_.dispatcher.global_movie_finished = false;
+                    }
+                }
+            }
             if (pregame) {
                 // Native setup loads the instructed generic screen, then
                 // opens the independent walkthrough via 0x4281D0.
@@ -1373,6 +1399,8 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         }
         shared_back_hover_=false;
         pending_confirmed_leave_=false;
+        // InitializeSpudMazeActivity (004207E0) sets 0x51C32C first thing.
+        if(activity->id==ActivityId::SpudMaze)globals_.chooser_movie_skip_latch=true;
         // 00411C80 and 0040B7E0 initialize the completion return to 4.
         if(activity->id==ActivityId::Fireworks ||
            activity->id==ActivityId::ParkDesigner) {
@@ -1468,6 +1496,12 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         }
         if(!shared_back_hover_)
             result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},456,50,2});
+        // The run cases that own a chooser set 0x51C32C on the back-button
+        // bit before anything else: Dino 0042B0B8, Maze 0042BDE7,
+        // Bob's Band 0042C70C, Golf 0042BB55 (Skate/Spud Maze do not).
+        if(shared_back_click&&(activity->id==ActivityId::Dinosaur||activity->id==ActivityId::Maze||
+                               activity->id==ActivityId::BobsBand||activity->id==ActivityId::Golf))
+            globals_.chooser_movie_skip_latch=true;
         if(shared_back_click&&!result.effects.open_yes_no_confirmation){
             if(activity->id==ActivityId::Fireworks&&drivers_[index]->shared_back_starts_replay()) {
                 result.effects.next_saved_state=static_cast<int>(game_flow::State::FireworksRun);
@@ -1571,6 +1605,10 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         // Distinct return globals from original activity exit handlers:
         // 00409E00, 00424D10, 00423F40, 0041D4D0, 00415830,
         // 004182B0 and 004279F0. Do not overwrite with replay init state.
+        // UpdateGolfActivity (00415830) and UpdateMazeActivity (0041D4D0)
+        // set 0x51C32C on their own end-of-game paths.
+        if(activity->id==ActivityId::Golf||activity->id==ActivityId::Maze)
+            globals_.chooser_movie_skip_latch=true;
         switch(activity->id) {
         case ActivityId::Dinosaur: globals_.shared_movie_return_state=0x10; break;
         case ActivityId::SpudSkate:

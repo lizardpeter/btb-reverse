@@ -76,6 +76,9 @@ std::uint32_t bink_ms(const fs::path& path) {
 
 struct Clock {
     std::uint32_t ms = 100'000;
+    // Spud Skate's 600x380 Bink stream is open; the Win32 device composites
+    // it at (20,20) between the ordinary and after-movie draws.
+    bool activity_movie_open = false;
 };
 
 class RecordingDevice final : public fg::NativeGameDevice {
@@ -185,7 +188,16 @@ public:
         return true;
     }
     bool draw_ordered(const std::vector<fg::ResolvedDraw>& stream, std::string& error) override {
-        for (const auto& d : stream) record_draw(d, "draw");
+        // Same order as Win32OriginalGameDevice::draw_ordered.
+        for (const auto& d : stream)
+            if (!d.original.after_activity_movie) record_draw(d, "draw");
+        if (clock_.activity_movie_open) {
+            std::ostringstream row;
+            row << "[" << frame << ",\"movie\",0,0,\"<activity-movie>\",[0,0,600,380],[20,20],0]";
+            append(draws, first_draw, row.str());
+        }
+        for (const auto& d : stream)
+            if (d.original.after_activity_movie) record_draw(d, "draw");
         error.clear();
         return true;
     }
@@ -375,8 +387,10 @@ class PacedSkateMovies final : public fg::SpudSkateMovieSource {
 public:
     explicit PacedSkateMovies(Clock& clock)
         : clock_(clock), bank_([this](std::uint64_t due, std::string& error) { return pace(due, error); }) {}
+    ~PacedSkateMovies() override { clock_.activity_movie_open = false; }
     bool open(const std::array<fs::path, 5>& binks, std::string& error) override {
         started_ = false;
+        clock_.activity_movie_open = true;
         return bank_.open(binks, error);
     }
     bool observe(fg::SpudSkateMovieFrame& frame, std::string& error) override { return bank_.observe(frame, error); }
@@ -391,7 +405,10 @@ public:
         started_ = false;
         return bank_.begin_end_movie(error);
     }
-    bool close(std::string& error) override { return bank_.close(error); }
+    bool close(std::string& error) override {
+        clock_.activity_movie_open = false;
+        return bank_.close(error);
+    }
 
 private:
     bool pace(std::uint64_t due_us, std::string& error) {
@@ -534,8 +551,10 @@ int main(int argc, char** argv) {
     btb::full_game::NativeHostInput input;
     int px = 320, py = 240;
     std::string failure;
-    std::ostringstream states;
+    std::ostringstream states, rand_states;
     int last_state = -1;
+    std::uint32_t last_rand = random.state();
+    bool first_rand = true;
     std::optional<std::uint32_t> finished_at;
     const std::uint32_t tail_ms = 2000;
     for (int f = 1; f <= frames; ++f) {
@@ -559,11 +578,18 @@ int main(int argc, char** argv) {
         auto sample = input.sample(px, py, clock.ms, game.accepts_native_name_input());
         sample.pointer_position_valid = true;
         sample.native_cursor_enabled = true;
-        sample.original_windowed_display = true;
+        sample.original_windowed_display = false;  // 0x44DE0C: retail starts fullscreen, as in the emulator
         sample.original_random = &random;
         const auto click = fg::consume_native_click(input.click_pulse);
         sample.click_pulse = click.activity_click;
         const auto frame = session.tick(sample, click.primary_input_click, false, false);
+        if (random.state() != last_rand) {
+            // [frame, state before, state after]; the draw count is recovered
+            // by stepping the CRT LCG (compare.py).
+            rand_states << (first_rand ? "" : ",") << "[" << f << "," << last_rand << "," << random.state() << "]";
+            first_rand = false;
+            last_rand = random.state();
+        }
         if (frame.failure) {
             failure = "state " + std::to_string(game.globals().dispatcher.current_state) + " stage " +
                       std::to_string(static_cast<int>(frame.failure->stage)) + ": " + frame.failure->message;
@@ -574,7 +600,7 @@ int main(int argc, char** argv) {
     out << "{\"frames\":" << device.frame << ",\"error\":" << (failure.empty() ? "null" : json_string(failure))
         << ",\"draws\":[" << device.draws.str() << "],\"sounds\":[" << device.sounds.str() << "],\"movies\":["
         << device.movies.str() << "],\"states\":[" << states.str() << "],\"marks\":[" << script.marks.str()
-        << "],\"script_done\":" << (script.done() ? "true" : "false")
+        << "],\"rand\":[" << rand_states.str() << "],\"script_done\":" << (script.done() ? "true" : "false")
         << ",\"state\":" << game.globals().dispatcher.current_state << "}\n";
     std::cout << "frames=" << device.frame << " state=" << game.globals().dispatcher.current_state
               << (failure.empty() ? "" : " error=" + failure) << "\n";

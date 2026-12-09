@@ -43,6 +43,12 @@ class Compositor:
         for d in draws:
             tag, srect, pos, keyed = d[4], d[5], d[6], d[7]
             clip = d[8] if len(d) > 8 else None
+            if tag == "<activity-movie>":
+                # The emulated Bink decodes no pixels (the original's movie
+                # surface stays black), so only the movie's rectangle is compared.
+                sl, st, sr, sb = srect
+                frame[pos[1]:pos[1] + sb - st, pos[0]:pos[0] + sr - sl] = 0
+                continue
             pix = self.bitmap(tag)
             if pix is None:
                 missing.append(tag)

@@ -327,6 +327,8 @@ public:
     // retail 0x51C2E4. Reconfigure before each original setup instead
     // of caching the wrong Dino/Spud/Adventure bitmap across sessions.
     virtual void configure_menu_state(const RetailMenuState&) {}
+    // Chooser setups only: whether 0x51C314 was set (startup movie opened).
+    virtual void arm_chooser_intro(bool) noexcept {}
     [[nodiscard]] virtual bool initialize(
         const progress::Record& current_profile,
         progress::FinaleGate& finale_gate,
@@ -373,7 +375,11 @@ struct GameGlobals {
     int shared_movie_return_state{-1}; // independent 0x00446CE8
     RetailMenuState menu{};
     std::int32_t retained_herding_difficulty{}; // 0x51C340
-    bool spud_skate_start_latch{}; // 0x51C32C
+    // 0x51C32C. Read only by the four chooser setups (0042ACC1, 0042B15F,
+    // 0042B7A6, 0042C384): clear means play the activity's startup Bink
+    // (and then the chooser's intro voice); set means skip both. Written by
+    // every route that leaves for/returns from a chooser-backed activity.
+    bool chooser_movie_skip_latch{};
     int ui_context{};
     bool input_pulse{};
 };

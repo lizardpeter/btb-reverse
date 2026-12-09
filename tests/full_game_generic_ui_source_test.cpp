@@ -86,14 +86,28 @@ int main() {
     auto menu = std::make_unique<GenericUiScreenDriver>(
         catalog,front_end::Screen::MusicChooser,std::vector<int>(5,0));
     assert(menu->configure_backdrop(backdrop_table,22));
+    menu->configure_chooser_intro_voice(0x17);
     assert(root.install_generic_front_end_pair(
         State::MusicChooserSetup,std::move(menu)));
 
     root.set_outer_state(State::MusicChooserSetup);
     auto setup = root.advance({});
     assert(setup.kind == FrameKind::FrontEndInitialized);
+    // 0042C384 with 0x51C32C clear: musicstartup.bik (catalog slot 6) in
+    // global movie mode 14, the state held at setup until it finishes.
+    assert(setup.original_global_intro_movie_index == 6);
+    assert(root.globals().dispatcher.current_state ==
+           static_cast<int>(State::MusicChooserSetup));
+    assert(root.globals().dispatcher.generic_screen_mode == 14);
+    root.globals().dispatcher.global_movie_finished=true;  // host-observed Bink end
+    auto intro = root.advance({});
     assert(root.globals().dispatcher.current_state ==
            static_cast<int>(State::MusicChooserUpdate));
+    // 0042C46E: 0x51C314 set, so the first update frame plays voice 0x17.
+    assert(intro.effects.audio.size() == 2);
+    assert(intro.effects.audio[0].operation == AudioOperation::StopManagedSounds);
+    assert(intro.effects.audio[1].sound_id == 0x17);
+    assert(!root.globals().chooser_movie_skip_latch);
 
     ActivityFrameInput click{};
     click.pointer_x=15;
@@ -119,6 +133,18 @@ int main() {
     auto routed=root.advance(click);
     assert(routed.effects.next_outer_state == 0x2c);
     assert(root.globals().dispatcher.current_state == 0x2c);
+
+    // Returning with 0x51C32C set (e.g. Back from the pregame screen):
+    // no startup movie, no intro voice, latch cleared.
+    root.globals().chooser_movie_skip_latch=true;
+    root.set_outer_state(State::MusicChooserSetup);
+    const auto again=root.advance({});
+    assert(!again.original_global_intro_movie_index);
+    assert(root.globals().dispatcher.current_state ==
+           static_cast<int>(State::MusicChooserUpdate));
+    assert(!root.globals().chooser_movie_skip_latch);
+    const auto quiet=root.advance({});
+    for(const auto& a:quiet.effects.audio)assert(a.sound_id!=0x17);
 
     // The literal paths in original state 3c/3e/42 must win over
     // the unrelated obsolete catalog entries 19/20/21.

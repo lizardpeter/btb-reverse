@@ -182,7 +182,12 @@ data\subgamegolf\wendy.bmp
     root.configure_profile_directory(temp/"profiles");
 
     root.set_outer_state(State::AdventureChooserSetup);
-    assert(root.advance({}).kind==FrameKind::FrontEndInitialized);
+    const auto chooser=root.advance({});
+    assert(chooser.kind==FrameKind::FrontEndInitialized);
+    assert(chooser.original_global_intro_movie_index==3); // adventstartup.bik
+    root.globals().dispatcher.global_movie_finished=true;  // host-observed Bink end
+    (void)root.advance({});
+    assert(root.globals().dispatcher.current_state==0x1d);
     const auto choice=select_area(root,3); // retail -3 -> Golf
     assert(choice.menu_action);
     assert(choice.menu_action->selected_subgame==1);
