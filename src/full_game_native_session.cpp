@@ -94,6 +94,8 @@ NativeSessionFrame NativeGameSession::tick(
             effects_.audio().manager(),kProfileGateSoundIds[i],
             physical.managed.playing);
     }
+    input.profile_introduction_pending=
+        effects_.audio().manager().sound_enabled[0x12F]!=0;
     for(std::size_t i=0;i<input.herding_animal_sound_playing.size();++i) {
         input.herding_animal_sound_playing[i]=sound::is_sound_id_playing(
             effects_.audio().manager(),0x331+static_cast<int>(i),

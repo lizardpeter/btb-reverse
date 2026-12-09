@@ -21,6 +21,7 @@
 #include "btb/full_game_bobs_band.hpp"
 #include "btb/full_game_park_designer.hpp"
 #include "btb/full_game_park_designer_native.hpp"
+#include "btb/full_game_retail_setup.hpp"
 #include "btb/full_game_generic_ui.hpp"
 #include "btb/full_game_pregame_resources.hpp"
 #include "btb/full_game_startup_movies.hpp"
@@ -121,36 +122,6 @@ struct Host {
                 native_bink_opt_in(L"BTB_EXPERIMENTAL_NATIVE_BINK_VIDEO")),
          skip_video(skip),selected_profile(profile) {}
 
-    [[nodiscard]] static bool parse_bitmap_names(
-        const fs::path& loaddata,OriginalUiBitmapCatalog& bitmaps,
-        std::string& error) {
-        std::ifstream input(loaddata/"uiBitmapName.txt");
-        if (!input) {
-            error="original loaddata/uiBitmapName.txt missing";return false;
-        }
-        return bitmaps.read(input,error);
-    }
-    [[nodiscard]] static bool parse_movies(
-        const fs::path& loaddata,OriginalStartupMovieCatalog& starts,
-        OriginalWalkthroughCatalog& walk,std::string& error) {
-        std::ifstream startup(loaddata/"startupmovie.txt");
-        std::ifstream walkthrough(loaddata/"binkwalk.txt");
-        if(!startup||!walkthrough) {
-            error="original startupmovie.txt or binkwalk.txt missing";
-            return false;
-        }
-        return starts.read(startup,error)&&walk.read(walkthrough,error);
-    }
-    [[nodiscard]] static bool parse_video_sequence(
-        const fs::path& loaddata,OriginalVideoSequenceCatalog& sequence,
-        std::string& error) {
-        std::ifstream source(loaddata/"videoseq.txt");
-        if(!source) {
-            error="original loaddata/videoseq.txt missing";
-            return false;
-        }
-        return sequence.read(source,error);
-    }
     [[nodiscard]] bool start(std::string& out_error) {
         std::error_code ec;
         if(!fs::is_directory(root,ec)||ec) {
@@ -177,240 +148,59 @@ struct Host {
             window,display::DisplayMode::Windowed,graphics,out_error)))
             return false;
         if(!audio.initialize(window,out_error))return false;
-        const auto loaddata=root/"loaddata";
-        GenericUiCatalog catalog;
-        try {catalog=GenericUiCatalog::load(loaddata);}
-        catch(const std::exception& e){out_error=e.what();return false;}
-        OriginalUiBitmapCatalog bitmaps;
-        if(!parse_bitmap_names(loaddata,bitmaps,out_error))return false;
-        OriginalStartupMovieCatalog startups;
-        OriginalWalkthroughCatalog walkthroughs;
-        if(!parse_movies(loaddata,startups,walkthroughs,out_error))
-            return false;
-        OriginalVideoSequenceCatalog video_sequence;
-        if(!parse_video_sequence(loaddata,video_sequence,out_error) ||
-           !game.configure_startup_video_sequence(
-               video_sequence.entries(),out_error))
-            return false;
-
-        std::ifstream completion_movies(loaddata/"completedmovie.txt");
-        if(!completion_movies) {
-            out_error="original loaddata/completedmovie.txt missing";
-            return false;
-        }
-        if(!game.configure_completion_movies(completion_movies,out_error))
-            return false;
-        std::ifstream options(loaddata/"options.txt");
-        if(!game.configure_options(options,out_error))return false;
-        std::ifstream credits(loaddata/"credits.txt");
-        if(!game.configure_credits(credits,out_error))return false;
-        std::ifstream help_info(loaddata/"helpinfo.txt");
-        if(!help_info){out_error="original loaddata/helpinfo.txt missing";return false;}
-        if(!game.configure_contextual_help(help_info,out_error))return false;
-
-        // Original address 0042A2C0 state 04: screen 1 is the activity
-        // selection hit-area table, and bitmap source slot 2 is the authored
-        // activity-select background (separate 23-entry bitmap namespace).
-        auto chooser=std::make_unique<ActivitySelectDriver>(
-            catalog,std::vector<int>(10,0));
-        if(!chooser->configure_backdrop(bitmaps,2)){
-            out_error="original activity-select bitmap source slot 2 absent";
-            return false;
-        }
-        game.install_activity_select(std::move(chooser));
-
-        // All ten original pregame states have independently recovered
-        // bitmap names, walkthrough indexes, and back/start action maps.
-        // The global movie service is a hybrid native/retail provider; a
-        // missing compatible decoder remains a visible runtime failure.
-        for(const auto& entry:kRetailPregamePairs){
-            const auto index=static_cast<std::size_t>(entry.screen);
-            auto driver=make_original_pregame_screen_driver(
-                catalog,bitmaps,entry.setup,0,
-                std::vector<int>(catalog.counts[index],0));
-            if(!driver || !game.install_pregame_front_end_pair(
-                   entry.setup,std::move(driver))){
-                out_error="retail pregame screen could not be bound";
-                return false;
-            }
-        }
-
-        // Four subgame chooser states load bitmap-table offsets; three
-        // replay setup states instead load literal, keyed art at 0042A2C0.
-        // The obsolete table entries 19/20/21 do not exist on the disc.
-        struct MenuBackdrop {
-            game_flow::State setup;
-            std::optional<std::size_t> background;
-        };
-        constexpr std::array<MenuBackdrop,7> menu_backdrops{{
-            {game_flow::State::DinoChooserSetup,8},
-            {game_flow::State::MusicChooserSetup,22},
-            {game_flow::State::SpudChooserSetup,9},
-            {game_flow::State::AdventureChooserSetup,12},
-            {game_flow::State::PlayAgainYesNoSetup,std::nullopt},
-            {game_flow::State::PlayAgainDifficultySetup,std::nullopt},
-            {game_flow::State::FireworksReplayChoiceSetup,std::nullopt},
-        }};
-        for(const auto& mapping:menu_backdrops){
-            const auto* spec=generic_front_end_pair_for_state(
-                mapping.setup);
-            if(!spec){
-                out_error="original chooser state not in recovered registry";
-                return false;
-            }
-            const auto index=static_cast<std::size_t>(spec->screen);
-            auto driver=std::make_unique<GenericUiScreenDriver>(
-                catalog,spec->screen,std::vector<int>(catalog.counts[index],0));
-            const bool backdrop_ok=mapping.background
-                ? driver->configure_backdrop(bitmaps,*mapping.background)
-                : driver->configure_retail_replay_backdrop(mapping.setup);
-            if(!backdrop_ok ||
-               !game.install_generic_front_end_pair(
-                   mapping.setup,std::move(driver))){
-                out_error="original chooser bitmap mapping failed";
-                return false;
-            }
-        }
-
-        // One set of original activity drivers, not cloned effect models.
-        // Dinosaur now uses the nine genuine level folders and original
-        // shared DirectDraw/DirectSound command pipeline. Remaining absent
-        // activities still require source-backed adapters.
+        // Everything the game root owns comes from the installed data via the
+        // shared retail setup (also used by the headless differential driver);
+        // only the movie providers below are Win32-specific.
         const auto profile_dir=native_profile_directory(root);
-        std::error_code profile_ec;
-        fs::create_directories(profile_dir,profile_ec);
-        if(profile_ec) {
-            out_error="cannot create native profile directory: "+
-                      profile_ec.message();
-            return false;
-        }
-        if(!game.load_profile_files(profile_dir,out_error))return false;
         profile_directory=profile_dir;
-        auto native_profiles=std::make_unique<NativeProfileScreenAdapter>(
-            root,profile_dir);
-        if(!native_profiles->initialize(out_error))return false;
-        auto* original_profile_font=native_profiles.get();
-        game.install_profile_screen(std::move(native_profiles));
-
-        game.install(ActivityId::Dinosaur,std::make_unique<DinoDriver>(root,&original_game_random));
-        game.install(ActivityId::Golf,std::make_unique<GolfDriver>(
-            root/"Data"/"SubGameGolf",0,&original_game_random));
-        game.install(ActivityId::Maze,std::make_unique<MazeDriver>(root,0,&original_game_random));
-        game.install(ActivityId::SpudMaze,
-            std::make_unique<SpudMazeDriver>(root,0,&original_game_random));
-        game.install(ActivityId::Squirrel,
-            std::make_unique<SquirrelDriver>(root,0,&original_game_random));
+        RetailGameSetup setup;
+        setup.root=root;
+        setup.profile_dir=profile_dir;
+        setup.random=&original_game_random;
+        setup.selected_profile=selected_profile;
         // The x64 host uses five native reconstructed Bink streams;
         // x86 retains the original DLL for comparison. Both require
         // actual decoded DD7 buffers (not fabricated frame numbers).
-        auto skate_backend=
-            std::make_unique<Win32HybridSpudSkateMovies>(graphics,root,
-                 native_bink_opt_in(L"BTB_EXPERIMENTAL_NATIVE_BINK_SKATE"));
-        skate_movies=skate_backend.get();
-        game.install(ActivityId::SpudSkate,
-            std::make_unique<SpudSkateDriver>(
-                root,std::move(skate_backend),&original_game_random,
-                [this](int profile)->bool {
-                    const auto& records=game.globals().player_progress;
-                    return profile>=0 &&
-                           static_cast<std::size_t>(profile)<records.size() &&
-                           records[static_cast<std::size_t>(profile)].get(
-                               progress::Slot::SpudMaze)==1;
-                }));
-        // Source-backed initial Pets Corner scene and Pickles navigation.
-        // Autonomous animal delivery remains fail-closed (no fake wins).
-        game.install(ActivityId::Herding,
-            std::make_unique<HerdingDriver>(
-                root/"Data"/"SubGame1",
-                std::make_unique<HerdingEventSimulation>(
-                    std::make_unique<NativePicklesMotionSource>(
-                        original_game_random)),0,
-                &original_game_random));
+        setup.movies.make_spud_skate_movies=[this]()->std::unique_ptr<SpudSkateMovieSource> {
+            auto backend=std::make_unique<Win32HybridSpudSkateMovies>(graphics,root,
+                native_bink_opt_in(L"BTB_EXPERIMENTAL_NATIVE_BINK_SKATE"));
+            skate_movies=backend.get();
+            return backend;
+        };
         fireworks_bank=std::make_unique<Win32HybridFireworksMovieBank>(
             graphics,root,
             native_bink_opt_in(L"BTB_EXPERIMENTAL_NATIVE_BINK_FIREWORKS"));
-        auto fireworks_activity=std::make_unique<FireworksDriver>(
-            root/"Data"/"SubGameFirework",profile_dir,
-            [this](const fs::path& movie,std::string& error) {
-                return movies.open_global(movie,error);
-            },
-            [this]() { movies.cancel_global_movie(); },
-            [this](const fs::path& source,std::string& error) {
-                return fireworks_bank->open(source,error);
-            },
-            [this]() {
-                std::string ignored;
-                (void)fireworks_bank->close(ignored);
-            },
-            [this](const fireworks::Sequence& authored,
+        setup.movies.open_fireworks_pre_show=[this](const fs::path& movie,std::string& error) {
+            return movies.open_global(movie,error);
+        };
+        setup.movies.cancel_fireworks_pre_show=[this]() { movies.cancel_global_movie(); };
+        setup.movies.open_fireworks_bank=[this](const fs::path& source,std::string& error) {
+            return fireworks_bank->open(source,error);
+        };
+        setup.movies.close_fireworks_bank=[this]() {
+            std::string ignored;
+            (void)fireworks_bank->close(ignored);
+        };
+        setup.movies.advance_fireworks_show=[this](const fireworks::Sequence& authored,
                    fireworks::RetailShowRuntime& runtime,
                    fireworks::ShowFrameInput frame,
                    fireworks::ShowFrameOutput& out,
                    std::string& error)->bool {
-                fireworks_bank->begin_show_frame();
-                return fireworks::advance_native_fireworks_show(
-                    authored,runtime,frame,
-                    [this](std::size_t index,int x,int y,
-                           bool& finished,std::string& error) {
-                        return fireworks_bank->decode_and_queue(
-                            index,x,y,finished,error);
-                    },
-                    [this](std::size_t index,std::string& error) {
-                        return fireworks_bank->restart(index,error);
-                    },out,error);
-            },
-            &original_game_random,
-            [this,original_profile_font](
-                int player,profiles::ProfileInfo& info,
-                std::span<const Rect>& glyphs,std::string& error) {
-                if(player<0 ||
-                   static_cast<std::size_t>(player)>=
-                       game.globals().profile_metadata.size()) {
-                    error="retail certificate selected profile is invalid";
-                    return false;
-                }
-                info=game.globals().profile_metadata[
-                    static_cast<std::size_t>(player)];
-                glyphs=original_profile_font->brown_font_rectangles();
-                if(glyphs.empty()) {
-                    error="original fontdatabrown.txt not loaded";
-                    return false;
-                }
-                error.clear();return true;
-            });
-        fireworks_driver=fireworks_activity.get();
-        game.install(ActivityId::Fireworks,std::move(fireworks_activity));
-        game.install(ActivityId::BobsBand,std::make_unique<BobsBandDriver>(
-            root/"Data"/"SubGameOpen",profile_dir,bobs_band::Conductor::Bob,&original_game_random));
-        game.install(ActivityId::ParkDesigner,
-            std::make_unique<ParkDesignerDriver>(
-                root/"Data"/"SubGameDYP",profile_dir,
-                std::make_shared<RetailParkDesignerNativeService>(original_game_random,
-                    [this,original_profile_font](profiles::ProfileInfo& info,
-                        std::span<const Rect>& glyphs,std::string& error)->bool{
-                        const auto player=game.globals().active_profile;
-                        if(!player||*player<0||static_cast<std::size_t>(*player)>=game.globals().profile_metadata.size()){
-                            error="retail Park Designer print profile is invalid";return false;
-                        }
-                        info=game.globals().profile_metadata[static_cast<std::size_t>(*player)];
-                        glyphs=original_profile_font->brown_font_rectangles();
-                        if(glyphs.empty()){error="original fontdatabrown.txt not loaded";return false;}
-                        error.clear();return true;
-                    }),
-                &original_game_random));
-
-        // An explicitly selected profile is a diagnostic shortcut. Normal
-        // launches use retail state 0: the real videoseq.txt movies, followed
-        // by enter-name music and the five original profile signs.
-        if(selected_profile>=0) {
-            if(!game.select_profile(selected_profile)) {
-                out_error="requested original profile slot outside 1..5";
-                return false;
-            }
-            game.set_outer_state(game_flow::State::ActivitySelectSetup);
-        } else {
-            game.set_outer_state(game_flow::State::StartupMoviesThenProfileSetup);
-        }
+            fireworks_bank->begin_show_frame();
+            return fireworks::advance_native_fireworks_show(
+                authored,runtime,frame,
+                [this](std::size_t index,int x,int y,
+                       bool& finished,std::string& error) {
+                    return fireworks_bank->decode_and_queue(
+                        index,x,y,finished,error);
+                },
+                [this](std::size_t index,std::string& error) {
+                    return fireworks_bank->restart(index,error);
+                },out,error);
+        };
+        RetailGameConfiguration configured;
+        if(!configure_retail_game(game,setup,configured,out_error))return false;
+        fireworks_driver=configured.fireworks;
         device=std::make_unique<Win32OriginalGameDevice>(
             graphics,audio,movies,
             [this](std::string& error)->bool {
@@ -430,7 +220,7 @@ struct Host {
             });
         session=std::make_unique<NativeGameSession>(
             game,*device,OriginalAssetResolver{root},
-            std::move(startups),std::move(walkthroughs),skip_video);
+            std::move(configured.startups),std::move(configured.walkthroughs),skip_video);
 
         std::ifstream sounds(root/"Data"/"sound"/"binklist.txt");
         if(!sounds) sounds.open(root/"loaddata"/"binklist.txt");

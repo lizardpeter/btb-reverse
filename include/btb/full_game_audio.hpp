@@ -152,6 +152,11 @@ public:
 private:
     void populate_retail_filename_records() noexcept;
     [[nodiscard]] std::string sound_file(int sound_id) const;
+    // Exact PlayManagedSoundById planning; false if the ID is not catalogued.
+    bool play_managed(AudioFramePlan& frame, ManagedSoundObservation& observed,
+                      std::int32_t sound_id, std::int32_t priority,
+                      std::int32_t arbitration_class, bool input_interruptible);
+    void mark_interruptible_by_id(std::int32_t sound_id) noexcept;
 
     std::int32_t deferred_park_voice_id_{-1};
     std::int32_t deferred_park_context_{};

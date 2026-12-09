@@ -1008,7 +1008,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                  .y=effective_input.pointer_y,
                  .down=effective_input.pointer_button_held,
                  .click=effective_input.click_pulse,
-                 .introduction_gate=false},
+                 .introduction_gate=effective_input.profile_introduction_pending},
                 *profile_screen_driver_);
         } catch (const std::exception& e) {
             result.kind=FrameKind::FrontEndFailed;
@@ -1018,6 +1018,19 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         if (!profile_screen_driver_->end_frame(result.error)) {
             result.kind=FrameKind::FrontEndFailed;
             return result;
+        }
+        // RunMainGameFlow case 1 after 0042E110 returns (0042A56C..0042A673):
+        // clear the help-mode selector, then the welcome voice sequence.
+        // 0042A53D's Bink-diagnostic frame-delta reset only runs with Bink
+        // diagnostics enabled (0x004FC074 > 0), which retail never sets.
+        profile_screen_state_.profile_help_mode=false;
+        {
+            int named=0;
+            for(const auto& profile:globals_.profile_metadata)
+                if(profile.name_length>0)++named;   // 0042A5C4: 0x0051B404[5] > 0
+            Audio intro{AudioOperation::RetailProfileIntroduction};
+            intro.named_profiles=named;
+            result.effects.audio.push_back(intro);
         }
         // Retail profile deletion truncates the activity files through
         // 0042E110; the shared metadata and visible progress must also be

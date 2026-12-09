@@ -212,12 +212,59 @@ AudioFramePlan AudioEffectPlanner::plan(
             }
             break;
 
-        case AudioOperation::ManagedSoundId: {
-            const int id = request.sound_id;
+        case AudioOperation::RetailProfileIntroduction: {
+            // 0042A572: PlayManagedSoundById(0x12E,0x5A,1) every frame; the
+            // enable byte +0x7FA is cleared right after, so it plays once.
+            play_managed(frame, observed, 0x12E, 0x5A, 1, false);
+            manager_.sound_enabled[0x12E] = 0;
+            mark_interruptible_by_id(0x12E);
+            // 0042A59E: +0x7FB (ID 0x12F) gates the single follow-up, chosen
+            // once 0x12E is no longer playing (after this frame's request).
+            if (manager_.sound_enabled[0x12F] != 0 &&
+                !sound::is_sound_id_playing(manager_, 0x12E, observed.playing)) {
+                const int named = request.named_profiles;
+                const int follow = named == 0 ? 0x12F : named < 5 ? 0x130 : named == 5 ? 0x134 : -1;
+                if (follow >= 0) {
+                    play_managed(frame, observed, follow, 0x5A, 1, false);
+                    mark_interruptible_by_id(follow);
+                }
+                manager_.sound_enabled[0x12F] = 0;
+                manager_.sound_enabled[0x130] = 0;
+                manager_.sound_enabled[0x134] = 0;
+            }
+            break;
+        }
+
+        case AudioOperation::ManagedSoundId:
+            if (!play_managed(frame, observed, request.sound_id, request.priority,
+                              request.arbitration_class, request.input_interruptible))
+                continue;
+            break;
+        }
+    }
+    return frame;
+}
+
+void AudioEffectPlanner::mark_interruptible_by_id(std::int32_t sound_id) noexcept {
+    // Retail writes [manager + slot*4 + 0xD98] = 1 with the signed byte slot
+    // from the reverse map. An unmapped ID (-1) therefore lands on +0xD94,
+    // which is slot_state[79]; keep that exact store.
+    const auto slot = manager_.mapped_slot(sound_id);
+    if (slot >= 0 && slot < static_cast<int>(sound::kManagedSlotCount))
+        manager_.input_interruptible[static_cast<std::size_t>(slot)] = 1;
+    else if (slot == -1)
+        manager_.slot_state[sound::kManagedSlotCount - 1] = 1;
+}
+
+bool AudioEffectPlanner::play_managed(AudioFramePlan& frame, ManagedSoundObservation& observed,
+                                      std::int32_t sound_id, std::int32_t priority,
+                                      std::int32_t arbitration_class, bool input_interruptible) {
+        {
+            const int id = sound_id;
             const auto filename = sound_file(id);
             if (filename.empty()) {
                 frame.missing_catalog_sound_ids.push_back(id);
-                continue;
+                return false;
             }
             sound::ManagedPlayEnvironment environment{};
             for (std::size_t i = 0; i < sound::kManagedSlotCount; ++i) {
@@ -229,14 +276,13 @@ AudioFramePlan AudioEffectPlanner::plan(
                 observed.next_managed_load_succeeds;
 
             const auto played = sound::play_managed_sound(
-                manager_, environment, id,
-                request.priority, request.arbitration_class);
+                manager_, environment, id, priority, arbitration_class);
             frame.managed_results.push_back(played);
 
             // Native PreparePlayAgainTransition marks the new 573 voice's
             // managed buffer slot +0xD98=1, so an input pulse can stop it.
             // Keep this out of the normal hover/feedback voice policy.
-            if (request.input_interruptible && played.status != 0 &&
+            if (input_interruptible && played.status != 0 &&
                 played.slot >= 0 &&
                 played.slot < static_cast<int>(sound::kManagedSlotCount)) {
                 manager_.input_interruptible[
@@ -272,11 +318,8 @@ AudioFramePlan AudioEffectPlanner::plan(
                 });
             }
             observed.playing = environment.group_is_playing;
-            break;
         }
-        }
-    }
-    return frame;
+        return true;
 }
 
 AudioFramePlan AudioEffectPlanner::reap(

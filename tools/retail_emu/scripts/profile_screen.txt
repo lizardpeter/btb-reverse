@@ -1,0 +1,7 @@
+# Skip the intro, reach the five profile signs.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+mark profile-screen

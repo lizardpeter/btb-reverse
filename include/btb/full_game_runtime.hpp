@@ -162,6 +162,10 @@ enum class AudioOperation {
     ManagedSoundId,
     EnsureActivityLoop,
     StopActivityLoop,
+    // RunMainGameFlow case 1 (0042A572..0042A673): the one-shot welcome
+    // voice 0x12E and, once it has finished, one follow-up chosen by the
+    // number of named profiles (Audio::named_profiles).
+    RetailProfileIntroduction,
 };
 struct Audio {
     AudioOperation operation{};
@@ -170,6 +174,7 @@ struct Audio {
     int priority{};
     int arbitration_class{};
     bool input_interruptible{};
+    int named_profiles{};
 };
 struct ProgressMutation {
     progress::Slot slot{};
@@ -193,6 +198,10 @@ struct ActivityFrameInput {
     // Actual 80-slot DirectSound observations resolved through the original
     // sound-ID reverse map, in kProfileGateSoundIds order.
     std::array<bool,kProfileGateSoundIds.size()> profile_sound_playing{};
+    // Sound-manager enable byte +0x7FB (ID 0x12F) before this frame: set
+    // until the profile-screen welcome follow-up has been queued. While set,
+    // 0042E110 ignores clicks on the five signs.
+    bool profile_introduction_pending{};
     bool backing_track_playing{true};
     bool confirmation_resolved{};
     bool confirmation_yes{};

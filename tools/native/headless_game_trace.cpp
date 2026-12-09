@@ -1,0 +1,495 @@
+// Run the reconstructed game headlessly with the same retail setup as the
+// Win32 host and write a draw/sound/movie trace in the same JSON shape as
+// tools/retail_emu (the original executable under emulation). The device
+// records every request; movie and sound completion follow the actual
+// installed Bink/WAV durations on a virtual 10 ms-per-frame clock.
+//
+// usage: btb_headless_game_trace <game-root> <script|-> <max-frames> <out.json> [profile-dir]
+#include "btb/bink32_native_video_stream.hpp"
+#include "btb/fireworks_show_native.hpp"
+#include "btb/full_game_native_session.hpp"
+#include "btb/full_game_retail_setup.hpp"
+#include "btb/native_host_input.hpp"
+#include "btb/native_input_pulse.hpp"
+#include "btb/native_spud_skate_movie_bank.hpp"
+
+#include <array>
+#include <cctype>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+namespace fg = btb::full_game;
+namespace bk = btb::bink32_recovered;
+namespace fw = btb::fireworks;
+
+namespace {
+
+constexpr std::uint32_t kFrameMs = 10;
+
+std::string json_string(const std::string& s) {
+    std::string out = "\"";
+    for (char c : s) {
+        if (c == '"' || c == '\\') out += '\\';
+        if (static_cast<unsigned char>(c) < 0x20) continue;
+        out += c;
+    }
+    return out + "\"";
+}
+
+std::uint32_t read_le(std::istream& in, std::streamoff at) {
+    unsigned char b[4]{};
+    in.seekg(at);
+    in.read(reinterpret_cast<char*>(b), 4);
+    return std::uint32_t(b[0]) | std::uint32_t(b[1]) << 8 | std::uint32_t(b[2]) << 16 | std::uint32_t(b[3]) << 24;
+}
+
+// Duration of a PCM WAV in milliseconds from its fmt/data chunks.
+std::uint32_t wav_ms(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    std::uint32_t avg = 0, data = 0;
+    std::streamoff at = 12;
+    for (int guard = 0; guard < 64 && in; ++guard) {
+        const auto id = read_le(in, at), size = read_le(in, at + 4);
+        if (!in) break;
+        if (id == 0x20746d66) avg = read_le(in, at + 16);   // "fmt " nAvgBytesPerSec
+        if (id == 0x61746164) { data = size; break; }        // "data"
+        at += 8 + size + (size & 1);
+    }
+    return avg ? static_cast<std::uint32_t>(std::uint64_t(data) * 1000 / avg) : 0;
+}
+
+std::uint32_t bink_ms(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    const auto frames = read_le(in, 8), rate = read_le(in, 28), div = read_le(in, 32);
+    return rate ? static_cast<std::uint32_t>(std::uint64_t(frames) * 1000 * (div ? div : 1) / rate) : 0;
+}
+
+struct Clock {
+    std::uint32_t ms = 100'000;
+};
+
+class RecordingDevice final : public fg::NativeGameDevice {
+public:
+    RecordingDevice(const fs::path& root, const Clock& clock, std::ostringstream& out)
+        : root_(root), clock_(clock), out_(out) {}
+    int frame = 0;
+    bool first_draw = true, first_sound = true, first_movie = true;
+    std::ostringstream draws, sounds, movies;
+
+    std::string rel(const fs::path& p) const {
+        std::error_code ec;
+        auto r = fs::relative(p, root_, ec);
+        return ec ? p.generic_string() : r.generic_string();
+    }
+
+    bool observe(fg::PhysicalFrameObservation& out, std::string& error) override {
+        for (std::size_t i = 0; i < slot_until_.size(); ++i) {
+            out.managed.playing[i] = slot_playing_[i] && clock_.ms < slot_until_[i];
+            if (!out.managed.playing[i]) slot_playing_[i] = false;
+            out.any_managed_voice_playing |= out.managed.playing[i];
+        }
+        out.backing_track_playing = backing_;
+        out.global_movie_finished = movie_open_ && clock_.ms >= movie_until_;
+        error.clear();
+        return true;
+    }
+    bool open_global_movie(const fs::path& movie, std::string& error) override {
+        movie_open_ = true;
+        movie_until_ = clock_.ms + bink_ms(movie);
+        event(movies, first_movie, "open", rel(movie));
+        error.clear();
+        return true;
+    }
+    bool close_global_movie(std::string& error) override {
+        if (movie_open_) event(movies, first_movie, "close", "");
+        movie_open_ = false;
+        error.clear();
+        return true;
+    }
+    bool open_walkthrough_movie(const fs::path& movie, std::string& error) override {
+        event(movies, first_movie, "walkthrough", rel(movie));
+        error.clear();
+        return true;
+    }
+    bool close_walkthrough_movie(std::string& error) override {
+        error.clear();
+        return true;
+    }
+    bool set_original_volume(int, std::string& error) override {
+        error.clear();
+        return true;
+    }
+    bool apply_sound(const fg::ResolvedSoundEffect& effect, std::string& error) override {
+        using K = fg::SoundEffectKind;
+        const auto& e = effect.original;
+        const std::string tag = effect.source && effect.source->found() ? rel(effect.source->absolute_path) : e.filename;
+        const auto len = effect.source && effect.source->found() ? wav_ms(effect.source->absolute_path) : 0;
+        switch (e.kind) {
+        case K::LoadManagedWav:
+            if (e.slot >= 0 && e.slot < int(slot_len_.size())) {
+                slot_len_[e.slot] = len;
+                slot_tag_[e.slot] = tag;
+                slot_playing_[e.slot] = false;
+            }
+            break;
+        case K::PlayManagedSlot:
+            if (e.slot >= 0 && e.slot < int(slot_len_.size())) {
+                slot_playing_[e.slot] = true;
+                slot_until_[e.slot] = clock_.ms + slot_len_[e.slot];
+                event(sounds, first_sound, "play", slot_tag_[e.slot]);
+            }
+            break;
+        case K::StopRewindManagedSlot:
+        case K::ReleaseManagedSlot:
+            if (e.slot >= 0 && e.slot < int(slot_len_.size())) slot_playing_[e.slot] = false;
+            break;
+        case K::StartBackingWav:
+            backing_ = true;
+            event(sounds, first_sound, "play", tag);
+            break;
+        case K::StopBackingWav:
+            backing_ = false;
+            break;
+        case K::PlayDirectSample:
+        case K::EnsureActivityLoopWav:
+            if (e.kind == K::PlayDirectSample || loop_tag_ != tag) event(sounds, first_sound, "play", tag);
+            if (e.kind == K::EnsureActivityLoopWav) loop_tag_ = tag;
+            break;
+        case K::StopActivityLoopWav:
+            loop_tag_.clear();
+            break;
+        }
+        error.clear();
+        return true;
+    }
+    bool draw_ordered(const std::vector<fg::ResolvedDraw>& stream, std::string& error) override {
+        for (const auto& d : stream) record_draw(d, "draw");
+        error.clear();
+        return true;
+    }
+    bool draw_transient_cursor(const fg::ResolvedDraw& d, std::string& error) override {
+        record_draw(d, "cursor");
+        error.clear();
+        return true;
+    }
+    bool capture_replay_underlay(std::string& error) override {
+        error.clear();
+        return true;
+    }
+    bool draw_replay_ordered(const std::vector<fg::ResolvedDraw>& stream, std::string& error) override {
+        for (const auto& d : stream) record_draw(d, "replay");
+        error.clear();
+        return true;
+    }
+    bool print_current_frame(std::string& error) override {
+        event(movies, first_movie, "print", "");
+        error.clear();
+        return true;
+    }
+    bool present(std::string& error) override {
+        std::ostringstream row;
+        row << "[" << frame << ",\"flip\",0,0,\"\",null,null,0]";
+        append(draws, first_draw, row.str());
+        error.clear();
+        return true;
+    }
+
+private:
+    void record_draw(const fg::ResolvedDraw& d, const char* api) {
+        const auto& o = d.original;
+        const std::string tag = d.source.found() ? rel(d.source.absolute_path) : o.source_asset;
+        std::ostringstream row;
+        row << "[" << frame << "," << json_string(api) << ",0,0," << json_string(tag) << ",";
+        if (o.source_rectangle)
+            row << "[" << o.source_rectangle->left << "," << o.source_rectangle->top << ","
+                << o.source_rectangle->right << "," << o.source_rectangle->bottom << "]";
+        else
+            row << "null";
+        row << ",[" << o.x << "," << o.y << "],";
+        row << (o.color_keyed ? 1 : 0);
+        if (o.destination_clip)
+            row << ",[" << o.destination_clip->left << "," << o.destination_clip->top << ","
+                << o.destination_clip->right << "," << o.destination_clip->bottom << "]";
+        row << "]";
+        append(draws, first_draw, row.str());
+    }
+    void event(std::ostringstream& s, bool& first, const char* kind, const std::string& tag) {
+        std::ostringstream row;
+        row << "[" << frame << "," << json_string(kind) << "," << json_string(tag) << "]";
+        append(s, first, row.str());
+    }
+    static void append(std::ostringstream& s, bool& first, const std::string& row) {
+        if (!first) s << ",";
+        first = false;
+        s << row;
+    }
+
+    fs::path root_;
+    const Clock& clock_;
+    std::ostringstream& out_;
+    std::array<std::uint32_t, btb::sound::kManagedSlotCount> slot_len_{}, slot_until_{};
+    std::array<bool, btb::sound::kManagedSlotCount> slot_playing_{};
+    std::array<std::string, btb::sound::kManagedSlotCount> slot_tag_{};
+    std::string loop_tag_;
+    bool backing_ = false, movie_open_ = false;
+    std::uint32_t movie_until_ = 0;
+};
+
+// State-driven script shared with tools/retail_emu/scripts.py:
+//   wait_state <n> | wait <ms> | move <x> <y> | click | key <vk> | char <c> | mark <label>
+std::vector<std::vector<std::string>> load_script(const std::string& path) {
+    std::vector<std::vector<std::string>> out;
+    if (path == "-") return out;
+    std::ifstream in(path);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (auto hash = line.find('#'); hash != std::string::npos) line.resize(hash);
+        std::istringstream row(line);
+        std::vector<std::string> words;
+        for (std::string w; row >> w;) words.push_back(w);
+        if (!words.empty()) out.push_back(std::move(words));
+    }
+    return out;
+}
+
+struct Runner {
+    std::vector<std::vector<std::string>> steps;
+    std::size_t index = 0;
+    std::optional<std::uint32_t> wait_until;
+    std::optional<std::uint32_t> blocked_since;
+    bool release_mouse = false;
+    std::vector<unsigned> release_keys;
+    std::ostringstream marks;
+    bool first_mark = true;
+    std::string error;
+
+    bool done() const { return index >= steps.size(); }
+
+    // Applies this frame's scripted input before the game advances.
+    void step(btb::full_game::NativeHostInput& input, int& px, int& py, int state, std::uint32_t ms, int frame) {
+        if (release_mouse) input.release_mouse();
+        release_mouse = false;
+        for (auto vk : release_keys) input.key_up(vk);
+        release_keys.clear();
+        while (index < steps.size()) {
+            const auto& s = steps[index];
+            const auto& op = s[0];
+            if (op == "wait_state") {
+                if (state != std::stoi(s[1])) {
+                    if (!blocked_since) blocked_since = ms;
+                    else if (ms - *blocked_since > 120'000) error = "script step " + std::to_string(index) + " timed out";
+                    return;
+                }
+            } else if (op == "wait") {
+                if (!wait_until) wait_until = ms + static_cast<std::uint32_t>(std::stoul(s[1]));
+                if (ms < *wait_until) return;
+                wait_until.reset();
+            } else if (op == "move") {
+                px = std::stoi(s[1]);
+                py = std::stoi(s[2]);
+                ++index;
+                return;
+            } else if (op == "click") {
+                input.press_mouse(px, py);
+                release_mouse = true;
+                ++index;
+                return;
+            } else if (op == "key" || op == "char") {
+                const unsigned vk = s[1].size() == 1 && op == "char"
+                                        ? static_cast<unsigned>(std::toupper(static_cast<unsigned char>(s[1][0])))
+                                        : static_cast<unsigned>(std::stoul(s[1], nullptr, 0));
+                input.key_down(vk, false);
+                if (op == "char") input.character(s[1].size() == 1 ? static_cast<unsigned>(s[1][0]) : vk);
+                release_keys.push_back(vk);
+                ++index;
+                return;
+            } else if (op == "mark") {
+                if (!first_mark) marks << ",";
+                first_mark = false;
+                // Marks name the last presented frame, like the emulator's.
+                marks << "[" << json_string(s[1]) << "," << frame - 1 << "," << ms << "]";
+            } else {
+                error = "unknown script op " + op;
+                return;
+            }
+            blocked_since.reset();
+            ++index;
+        }
+    }
+};
+
+struct FireworksBank {
+    std::array<std::optional<bk::BinkNativeVideoStream>, 23> streams{};
+    std::array<std::int64_t, 23> starts{};
+    std::array<bool, 23> started{};
+    fs::path dir;
+
+    static std::vector<std::uint8_t> read(const fs::path& p) {
+        std::ifstream f(p, std::ios::binary | std::ios::ate);
+        const auto n = f ? static_cast<std::size_t>(f.tellg()) : 0;
+        std::vector<std::uint8_t> bytes(n);
+        f.seekg(0);
+        f.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(n));
+        return bytes;
+    }
+    bool open(const fs::path& source, std::string& error) {
+        dir = source.parent_path();
+        for (std::size_t i = 0; i < streams.size(); ++i) {
+            streams[i] = bk::BinkNativeVideoStream::open(read(dir / fw::kOriginalFireworkBinkNames[i]));
+            if (!streams[i]) {
+                error = "Fireworks clip open failed";
+                return false;
+            }
+        }
+        started.fill(false);
+        error.clear();
+        return true;
+    }
+    void close() {
+        for (auto& s : streams) s.reset();
+    }
+    bool advance(const fw::Sequence& seq, fw::RetailShowRuntime& runtime, fw::ShowFrameInput in,
+                 fw::ShowFrameOutput& out, std::string& error) {
+        const auto now = std::int64_t(in.elapsed_ticks) * 10000;
+        return fw::advance_native_fireworks_show(
+            seq, runtime, in,
+            [&](std::size_t i, int, int, bool& finished, std::string& e) {
+                auto& stream = *streams.at(i);
+                finished = stream.at_end();
+                if (finished) return true;
+                if (!started[i]) {
+                    started[i] = true;
+                    starts[i] = now;
+                }
+                const auto due = stream.frame_timestamp_us(stream.frame_number() + 1);
+                if (!due || now - starts[i] < std::int64_t(*due)) return true;
+                if (!stream.decode_next()) {
+                    e = "Fireworks decode failed";
+                    return false;
+                }
+                return true;
+            },
+            [&](std::size_t i, std::string&) {
+                streams.at(i)->rewind();
+                started[i] = false;
+                return true;
+            },
+            out, error);
+    }
+};
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 5) {
+        std::cerr << "usage: btb_headless_game_trace <game-root> <script|-> <frames> <out.json> [profile-dir]\n";
+        return 2;
+    }
+    const fs::path root = argv[1];
+    Runner script{load_script(argv[2])};
+    const int frames = std::stoi(argv[3]);
+    const fs::path out_path = argv[4];
+    const fs::path profile_dir = argc > 5 ? fs::path(argv[5]) : fs::temp_directory_path() / "btb-headless-profiles";
+
+    Clock clock;
+    std::ostringstream unused;
+    RecordingDevice device(root, clock, unused);
+    btb::retail::OriginalRetailRandom random;
+    random.apply_original_startup_tick_count(clock.ms);  // 0x004027FB srand(GetTickCount())
+    FireworksBank bank;
+
+    fg::GameRoot game;
+    fg::RetailGameSetup setup;
+    setup.root = root;
+    setup.profile_dir = profile_dir;
+    setup.random = &random;
+    setup.movies.make_spud_skate_movies = [] { return std::make_unique<fg::NativeSpudSkateMovieBank>(); };
+    setup.movies.open_fireworks_pre_show = [&](const fs::path& movie, std::string& error) {
+        return device.open_global_movie(movie, error);
+    };
+    setup.movies.cancel_fireworks_pre_show = [&] {
+        std::string ignored;
+        (void)device.close_global_movie(ignored);
+    };
+    setup.movies.open_fireworks_bank = [&](const fs::path& source, std::string& error) {
+        return bank.open(source, error);
+    };
+    setup.movies.close_fireworks_bank = [&] { bank.close(); };
+    setup.movies.advance_fireworks_show = [&](const fw::Sequence& seq, fw::RetailShowRuntime& runtime,
+                                              fw::ShowFrameInput in, fw::ShowFrameOutput& out, std::string& error) {
+        return bank.advance(seq, runtime, in, out, error);
+    };
+    fg::RetailGameConfiguration config;
+    std::string error;
+    if (!fg::configure_retail_game(game, setup, config, error)) {
+        std::cerr << "setup failed: " << error << "\n";
+        return 3;
+    }
+    fg::NativeGameSession session(game, device, fg::OriginalAssetResolver{root}, std::move(config.startups),
+                                  std::move(config.walkthroughs));
+    std::ifstream sounds(root / "Data" / "sound" / "binklist.txt");
+    if (!sounds) sounds.open(root / "loaddata" / "binklist.txt");
+    const auto loaded = session.load_sound_catalog(sounds);
+    if (!loaded.success) {
+        std::cerr << "sound catalog: " << loaded.error << "\n";
+        return 3;
+    }
+
+    btb::full_game::NativeHostInput input;
+    int px = 320, py = 240;
+    std::string failure;
+    std::ostringstream states;
+    int last_state = -1;
+    std::optional<std::uint32_t> finished_at;
+    const std::uint32_t tail_ms = 2000;
+    for (int f = 1; f <= frames; ++f) {
+        device.frame = f;
+        clock.ms += kFrameMs;
+        const int state = game.globals().dispatcher.current_state;
+        if (state != last_state) {
+            states << (last_state < 0 ? "" : ",") << "[" << f << "," << clock.ms << "," << state << "]";
+            last_state = state;
+        }
+        script.step(input, px, py, state, clock.ms, f);
+        if (!script.error.empty()) {
+            failure = script.error;
+            break;
+        }
+        if (script.done()) {
+            if (!finished_at) finished_at = clock.ms;
+            else if (clock.ms - *finished_at >= tail_ms) break;
+        }
+        auto sample = input.sample(px, py, clock.ms, game.accepts_native_name_input());
+        sample.pointer_position_valid = true;
+        sample.native_cursor_enabled = true;
+        sample.original_windowed_display = true;
+        sample.original_random = &random;
+        const auto click = fg::consume_native_click(input.click_pulse);
+        sample.click_pulse = click.activity_click;
+        const auto frame = session.tick(sample, click.primary_input_click, false, false);
+        if (frame.failure) {
+            failure = "state " + std::to_string(game.globals().dispatcher.current_state) + " stage " +
+                      std::to_string(static_cast<int>(frame.failure->stage)) + ": " + frame.failure->message;
+            break;
+        }
+    }
+    std::ofstream out(out_path);
+    out << "{\"frames\":" << device.frame << ",\"error\":" << (failure.empty() ? "null" : json_string(failure))
+        << ",\"draws\":[" << device.draws.str() << "],\"sounds\":[" << device.sounds.str() << "],\"movies\":["
+        << device.movies.str() << "],\"states\":[" << states.str() << "],\"marks\":[" << script.marks.str()
+        << "],\"script_done\":" << (script.done() ? "true" : "false")
+        << ",\"state\":" << game.globals().dispatcher.current_state << "}\n";
+    std::cout << "frames=" << device.frame << " state=" << game.globals().dispatcher.current_state
+              << (failure.empty() ? "" : " error=" + failure) << "\n";
+    return failure.empty() ? 0 : 1;
+}
