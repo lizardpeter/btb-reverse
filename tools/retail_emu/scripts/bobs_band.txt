@@ -1,0 +1,55 @@
+# New player, then bobs_band from the activity select into play.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 4000
+wait 6000
+mark activity-select
+move 470 95
+wait 500
+click
+wait 2500
+wait 20000
+mark step1
+move 124 287
+wait 500
+click
+wait 2500
+wait 20000
+mark step2
+move 455 407
+wait 500
+click
+wait 1500
+move 320 409
+wait 500
+click
+wait 6000
+mark play-start
+move 300 250
+wait 800
+click
+wait 3000
+mark play-click
+move 200 300
+wait 800
+click
+wait 5000
+mark play-later

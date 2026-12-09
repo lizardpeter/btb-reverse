@@ -73,13 +73,16 @@ bool RetailParkDesignerNativeService::render(p::SaveData& d,const p::BoundAreas&
 bool RetailParkDesignerNativeService::emit_sound(const p::LoopSound& s,ActivityFrameOutput& out,std::string& error) {
     switch(s.kind){
     case p::LoopSoundKind::StopIntroSound:
-        if(!backing_started_)out.audio.push_back({AudioOperation::StopBackingTrack});break;
+        // 00410E0A: CSound_Stop on 0x0051C2B8, the loading sting.
+        out.audio.push_back({AudioOperation::StopLoadingSting});break;
     case p::LoopSoundKind::StartParkBackingTrack:
         if(s.id!=2){error="unexpected Park Designer music index";return false;}
-        if(!backing_started_){
-            out.audio.push_back({AudioOperation::StartBackingTrack,"Data/music/dyp.wav"});
-            backing_started_=true;
-        }break;
+        // 00410E17 calls PlayActivityMusicByIndex(2) on every intro frame;
+        // it releases, recreates and restarts dyp.wav each time, so the
+        // music only plays on once the intro voice has finished.
+        out.audio.push_back({AudioOperation::StartBackingTrack,"Data/music/dyp.wav"});
+        backing_started_=true;
+        break;
     case p::LoopSoundKind::ManagedVoice:
     case p::LoopSoundKind::InputInterruptibleVoice:
         out.audio.push_back({AudioOperation::ManagedSoundId,{},s.id,50,1,true});break;

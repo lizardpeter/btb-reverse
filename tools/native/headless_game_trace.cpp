@@ -369,6 +369,48 @@ struct Runner {
     }
 };
 
+// Spud Skate's five streams, paced like the Win32 host's sleep_until but on
+// the virtual clock: a frame that is not yet due advances time to it.
+class PacedSkateMovies final : public fg::SpudSkateMovieSource {
+public:
+    explicit PacedSkateMovies(Clock& clock)
+        : clock_(clock), bank_([this](std::uint64_t due, std::string& error) { return pace(due, error); }) {}
+    bool open(const std::array<fs::path, 5>& binks, std::string& error) override {
+        started_ = false;
+        return bank_.open(binks, error);
+    }
+    bool observe(fg::SpudSkateMovieFrame& frame, std::string& error) override { return bank_.observe(frame, error); }
+    bool select_quality(btb::spud_skate::StuntQuality q, std::string& error) override {
+        return bank_.select_quality(q, error);
+    }
+    bool resynchronize_all(int frame, std::string& error) override {
+        started_ = false;
+        return bank_.resynchronize_all(frame, error);
+    }
+    bool begin_end_movie(std::string& error) override {
+        started_ = false;
+        return bank_.begin_end_movie(error);
+    }
+    bool close(std::string& error) override { return bank_.close(error); }
+
+private:
+    bool pace(std::uint64_t due_us, std::string& error) {
+        const std::uint64_t now_us = std::uint64_t(clock_.ms) * 1000;
+        if (!started_) {
+            origin_us_ = now_us - due_us;
+            started_ = true;
+        }
+        const auto target = origin_us_ + due_us;
+        if (target > now_us) clock_.ms = static_cast<std::uint32_t>((target + 999) / 1000);
+        error.clear();
+        return true;
+    }
+    Clock& clock_;
+    fg::NativeSpudSkateMovieBank bank_;
+    bool started_ = false;
+    std::uint64_t origin_us_ = 0;
+};
+
 struct FireworksBank {
     std::array<std::optional<bk::BinkNativeVideoStream>, 23> streams{};
     std::array<std::int64_t, 23> starts{};
@@ -457,7 +499,7 @@ int main(int argc, char** argv) {
     // tools/retail_emu's fixed wall clock makes the original's time(NULL)
     // return this value; seed the same startup stream.
     setup.startup_time = 1028635200;
-    setup.movies.make_spud_skate_movies = [] { return std::make_unique<fg::NativeSpudSkateMovieBank>(); };
+    setup.movies.make_spud_skate_movies = [&clock] { return std::make_unique<PacedSkateMovies>(clock); };
     setup.movies.open_fireworks_pre_show = [&](const fs::path& movie, std::string& error) {
         return device.open_global_movie(movie, error);
     };

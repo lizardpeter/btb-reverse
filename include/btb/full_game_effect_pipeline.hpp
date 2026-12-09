@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "btb/retail_crt_random.hpp"
 
 #include "btb/full_game_audio.hpp"
@@ -40,6 +42,14 @@ public:
         bool primary_input_pulse,
         bool secondary_input_pulse);
 
+    // RunActiveGameFrame (00402440) step 4: ReapFinishedSounds runs before
+    // RunMainGameFlow, so the game's IsSoundIdPlaying/AnyManagedSoundPlaying
+    // queries already see voices an input pulse has just stopped. Updates
+    // `observed` and defers the stop operations to the next prepare().
+    // Returns whether any playing voice was stopped.
+    bool reap_before_game(ManagedSoundObservation& observed,
+                          bool primary_input_pulse, bool secondary_input_pulse);
+
     [[nodiscard]] const AudioEffectPlanner& audio() const noexcept {
         return audio_;
     }
@@ -54,6 +64,7 @@ public:
 private:
     OriginalAssetResolver resolver_;
     AudioEffectPlanner audio_{};
+    std::optional<AudioFramePlan> reaped_before_game_{};
 };
 
 } // namespace btb::full_game

@@ -126,6 +126,7 @@ class Providers:
 
     @stdcall(3)
     def kernel32__HeapFree(self, emu, argp):
+        emu.free(emu.arg(argp, 2))
         return 1
 
     @stdcall(3)
@@ -142,6 +143,7 @@ class Providers:
         keep = min(size, emu.heap_sizes.get(old, 0))
         if keep:
             emu.uc.mem_write(new, bytes(emu.uc.mem_read(old, keep)))
+        emu.free(old)
         return new
 
     @stdcall(4)

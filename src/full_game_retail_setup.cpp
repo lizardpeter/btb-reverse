@@ -19,6 +19,8 @@
 #include "btb/herding_native_pickles_motion.hpp"
 
 #include <array>
+#include <cctype>
+#include <initializer_list>
 #include <fstream>
 #include <optional>
 #include <span>
@@ -74,6 +76,32 @@ bool profile_glyphs(const GameRoot& game, const NativeProfileScreenAdapter& font
     }
     error.clear();
     return true;
+}
+
+// The retail CD spells several activity folders in lower case
+// (subgamegolf, subgameopen, subgame1). Windows matches them regardless;
+// resolve each component case-insensitively so the same setup works on
+// case-sensitive filesystems too.
+fs::path activity_dir(const fs::path& root, std::initializer_list<const char*> parts) {
+    fs::path at = root;
+    for (const char* part : parts) {
+        fs::path next = at / part;
+        std::error_code ec;
+        if (!fs::exists(next, ec) && fs::is_directory(at, ec)) {
+            std::string want(part);
+            for (auto& c : want) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            for (const auto& entry : fs::directory_iterator(at, ec)) {
+                auto name = entry.path().filename().string();
+                for (auto& c : name) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (name == want) {
+                    next = entry.path();
+                    break;
+                }
+            }
+        }
+        at = next;
+    }
+    return at;
 }
 
 } // namespace
@@ -198,7 +226,7 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
 
     auto* rng = setup.random;
     game.install(ActivityId::Dinosaur, std::make_unique<DinoDriver>(root, rng));
-    game.install(ActivityId::Golf, std::make_unique<GolfDriver>(root / "Data" / "SubGameGolf", 0, rng));
+    game.install(ActivityId::Golf, std::make_unique<GolfDriver>(activity_dir(root, {"Data", "SubGameGolf"}), 0, rng));
     game.install(ActivityId::Maze, std::make_unique<MazeDriver>(root, 0, rng));
     game.install(ActivityId::SpudMaze, std::make_unique<SpudMazeDriver>(root, 0, rng));
     game.install(ActivityId::Squirrel, std::make_unique<SquirrelDriver>(root, 0, rng));
@@ -217,12 +245,12 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
                      }));
     game.install(ActivityId::Herding,
                  std::make_unique<HerdingDriver>(
-                     root / "Data" / "SubGame1",
+                     activity_dir(root, {"Data", "SubGame1"}),
                      std::make_unique<HerdingEventSimulation>(std::make_unique<NativePicklesMotionSource>(*rng)), 0,
                      rng));
 
     auto fireworks = std::make_unique<FireworksDriver>(
-        root / "Data" / "SubGameFirework", profile_dir, setup.movies.open_fireworks_pre_show,
+        activity_dir(root, {"Data", "SubGameFirework"}), profile_dir, setup.movies.open_fireworks_pre_show,
         setup.movies.cancel_fireworks_pre_show, setup.movies.open_fireworks_bank,
         setup.movies.close_fireworks_bank, setup.movies.advance_fireworks_show, rng,
         [game_ptr, font](int player, profiles::ProfileInfo& info, std::span<const Rect>& glyphs,
@@ -231,11 +259,11 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
         });
     out.fireworks = fireworks.get();
     game.install(ActivityId::Fireworks, std::move(fireworks));
-    game.install(ActivityId::BobsBand, std::make_unique<BobsBandDriver>(root / "Data" / "SubGameOpen", profile_dir,
+    game.install(ActivityId::BobsBand, std::make_unique<BobsBandDriver>(activity_dir(root, {"Data", "SubGameOpen"}), profile_dir,
                                                                         bobs_band::Conductor::Bob, rng));
     game.install(ActivityId::ParkDesigner,
                  std::make_unique<ParkDesignerDriver>(
-                     root / "Data" / "SubGameDYP", profile_dir,
+                     activity_dir(root, {"Data", "SubGameDYP"}), profile_dir,
                      std::make_shared<RetailParkDesignerNativeService>(
                          *rng,
                          [game_ptr, font](profiles::ProfileInfo& info, std::span<const Rect>& glyphs,

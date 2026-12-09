@@ -460,7 +460,10 @@ class Mmio:
 
     @stdcall(2)
     def winmm__mmioClose(self, emu, argp):
-        self.files.pop(emu.arg(argp, 0), None)
+        f = self.files.pop(emu.arg(argp, 0), None)
+        if f:
+            emu.free(f["buf"])
+            emu.handles.pop(emu.arg(argp, 0), None)
         return 0
 
     @stdcall(3)
@@ -899,13 +902,16 @@ class Com:
     def IDirectSound8_DuplicateSoundBuffer(self, emu, argp):
         src = self.buffers[emu.arg(argp, 1)]
         obj = emu.new_object("IDirectSoundBuffer8", IDirectSoundBuffer8, self)
-        self.buffers[obj] = dict(src, playing=False, until=0)
+        self.buffers[obj] = dict(src, playing=False, until=0, shared=True)
+        src["shared"] = True  # duplicates share the sample memory
         emu.write_u32(emu.arg(argp, 2), obj)
         return 0
 
     @stdcall(1)
     def IDirectSoundBuffer8_Release(self, emu, argp):
-        self.buffers.pop(emu.arg(argp, 0), None)
+        b = self.buffers.pop(emu.arg(argp, 0), None)
+        if b and b["mem"] and not b.get("shared"):
+            emu.free(b["mem"])
         return 0
 
     @stdcall(8)

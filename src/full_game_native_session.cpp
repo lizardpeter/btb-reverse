@@ -84,6 +84,9 @@ NativeSessionFrame NativeGameSession::tick(
         return frame;
     }
 
+    if(effects_.reap_before_game(physical.managed,primary_input_pulse,secondary_input_pulse))
+        physical.any_managed_voice_playing=sound::any_managed_sound_playing(
+            effects_.audio().manager(),physical.managed.playing);
     input.managed_sound_playing = physical.any_managed_voice_playing;
     if(physical.backing_track_playing)input.backing_track_playing=*physical.backing_track_playing;
     // Profile selection uses IsSoundIdPlaying on particular IDs, not the

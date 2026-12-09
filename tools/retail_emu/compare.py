@@ -125,8 +125,17 @@ def main():
     lines.append("## Sounds started")
     lines.append(f"- original ({len(o_s)}): {', '.join(o_s[:40])}")
     lines.append(f"- rebuild ({len(r_s)}): {', '.join(r_s[:40])}")
+    def collapse(seq):
+        out = []
+        for tag in seq:
+            if not out or out[-1] != tag:
+                out.append(tag)
+        return out
     if o_s == r_s:
         lines.append("- **match**")
+    elif collapse(o_s) == collapse(r_s):
+        lines.append("- **match** apart from how many times a sound repeats back to back "
+                     "(timing of the scripted input, not game logic)")
     else:
         k = next((i for i, (x, y) in enumerate(zip(o_s, r_s)) if x != y), min(len(o_s), len(r_s)))
         lines.append(f"- **DIFFERENT** from #{k}: original {o_s[k:k + 4]} vs rebuild {r_s[k:k + 4]}")

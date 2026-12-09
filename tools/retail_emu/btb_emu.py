@@ -119,6 +119,7 @@ class Emulator:
         self.next_thunk = THUNK_BASE
         self.heap_next = HEAP_BASE
         self.heap_sizes: dict[int, int] = {}
+        self.free_lists: dict[int, list[int]] = {}
         self.virt_next = VIRT_BASE
         self.handles: dict[int, object] = {}
         self.next_handle = 0x1000
@@ -376,8 +377,20 @@ class Emulator:
             out.append(chr(ch))
         return "".join(out)
 
+    def free(self, addr: int):
+        size = self.heap_sizes.pop(addr, None)
+        if size is not None:
+            self.free_lists.setdefault(size, []).append(addr)
+
     def alloc(self, size: int, zero: bool = True) -> int:
         size = max(16, (size + 15) & ~15)
+        bucket = self.free_lists.get(size)
+        if bucket:
+            addr = bucket.pop()
+            self.heap_sizes[addr] = size
+            if zero:
+                self.uc.mem_write(addr, b"\0" * size)
+            return addr
         addr = self.heap_next + 16
         self.heap_next = addr + size
         if self.heap_next >= HEAP_BASE + HEAP_SIZE:
