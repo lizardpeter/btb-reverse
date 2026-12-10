@@ -174,9 +174,12 @@ bool SpudMazeDriver::initialize(int player,std::string& error) {
         tables->spawn_delay=data.spud_spawn_times;
         ActivityFrameOutput sink;
         FrameHost host(random_stream(),init_input_,sink);
+        sm::load_shared(state_,statics_,*shared_globals_);
+        // The data load at the start of 004207E0.
+        state_.pil_anim_delay=data.spud_animation_delay;   // 0x005107EC
         sm::initialize(state_,*tables,host,difficulty_,
                        init_input_.pointer_x,init_input_.pointer_y);
-        state_.pil_anim_delay=data.spud_animation_delay;   // 0x005107EC
+        sm::store_shared(state_,statics_,*shared_globals_);
         tables_=std::move(tables);
         player_=player;
         error.clear();
@@ -203,7 +206,9 @@ ActivityFrameOutput SpudMazeDriver::advance(const ActivityFrameInput& input) {
         ((k[0x39]&0x80)?0x10u:0u);
     in.click=input.click_pulse;
     in.windowed=input.original_windowed_display;
-    if(sm::update_activity(state_,statics_,*tables_,host,in)==sm::Frame::Continue)
+    const auto result=sm::update_activity(state_,statics_,*tables_,host,in);
+    sm::store_shared(state_,statics_,*shared_globals_);
+    if(result==sm::Frame::Continue)
         return out;
     // 00423F40: Bentley has finished. Completion is recorded only when every
     // repair was made (0x0051B5BC), then PreparePlayAgainTransition.
@@ -219,7 +224,8 @@ ActivityFrameOutput SpudMazeDriver::advance(const ActivityFrameInput& input) {
 
 bool SpudMazeDriver::unload(std::string& error) {
     tables_.reset();
-    state_={};
+    // The retail globals outlive the play; the next init overwrites only
+    // what the original init writes.
     player_=-1;
     error.clear();
     return true;

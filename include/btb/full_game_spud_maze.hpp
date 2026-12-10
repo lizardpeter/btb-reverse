@@ -18,8 +18,10 @@ namespace btb::full_game {
 class SpudMazeDriver final : public ActivityDriver {
 public:
     explicit SpudMazeDriver(std::filesystem::path root,int difficulty=0,
-                            retail::OriginalRetailRandom* shared_random=nullptr)
-        :root_(std::move(root)),difficulty_(difficulty),shared_random_(shared_random) {}
+                            retail::OriginalRetailRandom* shared_random=nullptr,
+        std::shared_ptr<retail_maze::SharedMazeGlobals> shared_globals=nullptr)
+        :root_(std::move(root)),difficulty_(difficulty),shared_random_(shared_random),
+         shared_globals_(shared_globals?std::move(shared_globals):std::make_shared<retail_maze::SharedMazeGlobals>()) {}
 
     void configure_menu_state(const RetailMenuState& menu) noexcept override;
     void observe_init_input(const ActivityFrameInput& input) noexcept override;
@@ -46,6 +48,8 @@ private:
     spud_maze_retail::State state_{};
     // Retail globals that outlive one play (see ProcessStatics).
     spud_maze_retail::ProcessStatics statics_{};
+    // The data block both mazes use (one per process in the original).
+    std::shared_ptr<retail_maze::SharedMazeGlobals> shared_globals_;
     ActivityFrameInput init_input_{};
 };
 

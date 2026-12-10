@@ -1,6 +1,6 @@
 #include "btb/spud_maze_retail.hpp"
 
-#include "btb/maze_input.hpp"
+#include "btb/retail_maze_math.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -11,21 +11,10 @@ namespace {
 using I32 = std::int32_t;
 using U32 = std::uint32_t;
 
-constexpr float kDegToRad = 0.017453530803322792f;   // 0x0043B384
-
-// __ftol (004304D0): truncation toward zero.
-I32 ftol(double v) noexcept { return static_cast<I32>(v); }
-
-// DistanceBetweenIntegerPoints (00415D30), 53-bit x87.
-double distance(I32 x1, I32 y1, I32 x2, I32 y2) noexcept {
-    const double dx = std::abs(x1 - x2), dy = std::abs(y1 - y2);
-    return std::sqrt(dx * dx + dy * dy);
-}
-
-// AngleBetweenIntegerPointsDegrees (00415D70).
-I32 angle(I32 x1, I32 y1, I32 x2, I32 y2) noexcept {
-    return maze::angle_between_integer_points_degrees({x1, y1}, {x2, y2});
-}
+using retail_maze_math::kDegToRad;
+using retail_maze_math::ftol;
+using retail_maze_math::distance;
+using retail_maze_math::angle;
 
 struct Ctx {
     State& g;
@@ -1153,8 +1142,9 @@ int bentley_sequence(Ctx& c) {
 }  // namespace
 
 void initialize(State& g, const Tables& t, Host& h, int difficulty, int cursor_x, int cursor_y) {
-    g = State{};
-    g.difficulty = difficulty;
+    // 004207E0 writes only the fields below; everything else keeps the
+    // value the previous play of either maze left.
+    g.difficulty = difficulty;   // 0x0051C284, set by the difficulty menu
     g.offset_new = 0;
     g.offset_old = 0;
     g.bentley_started = 0;
@@ -1258,5 +1248,73 @@ Frame update_activity(State& g, ProcessStatics& p, const Tables& t, Host& h, con
     }
     return Frame::Continue;
 }
+
+
+#define BTB_SHARED_MAZE_FIELDS(X) \
+    X(mouse_x, mouse_x) \
+    X(mouse_y, mouse_y) \
+    X(allowed, allowed) \
+    X(facing, facing) \
+    X(mouse_mode, mouse_mode) \
+    X(screen, screen) \
+    X(previous_screen, previous_screen) \
+    X(next_screen, next_screen) \
+    X(sliding, sliding) \
+    X(offset_new, offset_new) \
+    X(offset_old, offset_old) \
+    X(path, path) \
+    X(best, best) \
+    X(best_last, best_last) \
+    X(best_cost, best_cost) \
+    X(max_depth, max_depth) \
+    X(search_calls, search_calls) \
+    X(timer, timer) \
+    X(budget, budget) \
+    X(bonus, bonus) \
+    X(last_timer, last_timer) \
+    X(initial_timer, initial_timer) \
+    X(start_ms, start_ms) \
+    X(startup_pending, startup_pending) \
+    X(bob_x, bob_x) \
+    X(bob_y, bob_y) \
+    X(bob_prev_x, bob_prev_x) \
+    X(bob_prev_y, bob_prev_y) \
+    X(bob_node, bob_node) \
+    X(bob_locked, bob_locked) \
+    X(bob_frame, bob_frame) \
+    X(bob_frame_wait, bob_frame_wait) \
+    X(npc_x, pil_x) \
+    X(npc_y, pil_y) \
+    X(npc_prev_x, pil_prev_x) \
+    X(npc_prev_y, pil_prev_y) \
+    X(npc_node, pil_node) \
+    X(npc_dir, pil_dir) \
+    X(npc_roaming, pil_roaming) \
+    X(npc_frame, pil_frame) \
+    X(npc_wait, pil_wait) \
+    X(npc_target, pil_target) \
+    X(npc_spawn, pil_spawn) \
+    X(npc_anim_delay, pil_anim_delay) \
+    X(npc_phase, pil_phase) \
+    X(npc_offscreen, pil_offscreen) \
+    X(exit_stage, exit_count)
+
+void load_shared(State& g, ProcessStatics& p, const retail_maze::SharedMazeGlobals& s) {
+#define BTB_LOAD(shared, local) g.local = s.shared;
+    BTB_SHARED_MAZE_FIELDS(BTB_LOAD)
+#undef BTB_LOAD
+    p.capture_radius = s.capture_radius;
+    p.last_node = s.last_node;
+}
+
+void store_shared(const State& g, const ProcessStatics& p, retail_maze::SharedMazeGlobals& s) {
+#define BTB_STORE(shared, local) s.shared = g.local;
+    BTB_SHARED_MAZE_FIELDS(BTB_STORE)
+#undef BTB_STORE
+    s.capture_radius = p.capture_radius;
+    s.last_node = p.last_node;
+}
+
+#undef BTB_SHARED_MAZE_FIELDS
 
 }  // namespace btb::spud_maze_retail

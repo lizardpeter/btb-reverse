@@ -227,8 +227,10 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
     auto* rng = setup.random;
     game.install(ActivityId::Dinosaur, std::make_unique<DinoDriver>(root, rng));
     game.install(ActivityId::Golf, std::make_unique<GolfDriver>(activity_dir(root, {"Data", "SubGameGolf"}), 0, rng));
-    game.install(ActivityId::Maze, std::make_unique<MazeDriver>(root, 0, rng));
-    game.install(ActivityId::SpudMaze, std::make_unique<SpudMazeDriver>(root, 0, rng));
+    // One data block for both mazes, as in the original process.
+    auto maze_globals = std::make_shared<retail_maze::SharedMazeGlobals>();
+    game.install(ActivityId::Maze, std::make_unique<MazeDriver>(root, 0, rng, maze_globals));
+    game.install(ActivityId::SpudMaze, std::make_unique<SpudMazeDriver>(root, 0, rng, maze_globals));
     game.install(ActivityId::Squirrel, std::make_unique<SquirrelDriver>(root, 0, rng));
 
     if (!setup.movies.make_spud_skate_movies) {

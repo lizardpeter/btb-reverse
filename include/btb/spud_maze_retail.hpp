@@ -25,6 +25,8 @@
 // intermediates are doubles, stores to float globals round to float, and
 // __ftol truncates toward zero.
 
+#include "btb/retail_maze_shared_globals.hpp"
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -205,5 +207,10 @@ void initialize(State&, const Tables&, Host&, int difficulty, int cursor_x, int 
 // 00423F40 after its quit/back checks. Finished means the play-again
 // transition: Bentley's sequence has ended (won = remaining < 1).
 Frame update_activity(State&, ProcessStatics&, const Tables&, Host&, const Input&);
+
+// Copy the globals this activity shares with the other maze in and out of
+// the process-wide block (see retail_maze_shared_globals.hpp).
+void load_shared(State&, ProcessStatics&, const retail_maze::SharedMazeGlobals&);
+void store_shared(const State&, const ProcessStatics&, retail_maze::SharedMazeGlobals&);
 
 } // namespace btb::spud_maze_retail
