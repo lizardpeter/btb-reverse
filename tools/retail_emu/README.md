@@ -76,10 +76,11 @@ every mark.
 | `adventure2`, `golf_full` | Golf: five shots, end voices, the play-again prompt |
 | `bobs_band` | Bob's Band editor |
 | `herding`, `herding_full` | Pets Corner on Medium: mouse and arrow-key steering, a food pickup, a follower, the wrong-pen voice, Scruffty's patrol |
+| `herding_pens` | Pets Corner on Easy: all three sheep, then all three rabbits, gathered and walked into their pens |
 
 A match covers the paths a script exercises, not every branch of an
-activity (for example, the maze scripts end before Spud spawns, and
-`herding_full` does not pen an animal).
+activity (for example, the maze scripts end before Spud spawns, and no
+script yet pens the ducks and finishes Pets Corner).
 
 The sound table is positional: the SoundManager (00402B00) stores each
 `binklist.txt` filename at its row, and the number on the row is never used

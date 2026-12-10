@@ -22,10 +22,12 @@
     "golf_full": "tools/retail_emu/scripts/golf_full.txt",
     "bobs_band": "tools/retail_emu/scripts/bobs_band.txt",
     "herding": "tools/retail_emu/scripts/herding.txt",
-    "herding_full": "tools/retail_emu/scripts/herding_full.txt"
+    "herding_full": "tools/retail_emu/scripts/herding_full.txt",
+    "herding_pens": "tools/retail_emu/scripts/herding_pens.txt"
   },
-  "scope": "A match covers the paths a script exercises, not every branch (the maze scripts end before Spud spawns; herding_full does not pen an animal).",
+  "scope": "A match covers the paths a script exercises, not every branch (the maze scripts end before Spud spawns; no script yet pens the ducks and finishes Pets Corner).",
   "corrections": [
-    "2026-12-10: sound IDs are binklist row positions (00402B00); the rebuild had keyed them on the listed number. All fourteen scripts re-run and match."
+    "2026-12-10: sound IDs are binklist row positions (00402B00); the rebuild had keyed them on the listed number. All fourteen scripts re-run and match.",
+    "2026-12-10: herding_pens added (six animals penned on Easy); exact match."
   ]
 }
