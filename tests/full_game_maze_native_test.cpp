@@ -7,6 +7,7 @@
     std::fprintf(stderr,"original Maze CTest: %s at %s:%d\\n", \
         #expr,__FILE__,__LINE__);std::abort();} } while(false)
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -272,7 +273,7 @@ int main() {
         assert(game.advance({}).kind==fg::FrameKind::ActivityInitialized);
         const auto& g=maze->state();
         int t=100;
-        auto tick=[&](unsigned keys) {
+        auto tick=[&](std::uint8_t keys) {
             t+=1;
             auto f=game.advance({.elapsed_centiseconds=t,.directional_input_bits=keys});
             assert(f.kind==fg::FrameKind::ActivityUpdated&&!f.effects.fatal_error);
