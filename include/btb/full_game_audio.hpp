@@ -17,7 +17,8 @@
 namespace btb::full_game {
 
 // The retail SoundManager constructor (0x00402B00) reads
-// Data/sound/binklist.txt as filename, numeric-ID pairs. Sound IDs and
+// Data/sound/binklist.txt as filename, number pairs. A sound ID is the row
+// position; the listed number is stored but never used for playback. IDs and
 // filename bytes are independent of the 80 simultaneously acquired slots.
 // The installed game also ships a shorter loaddata/binklist.txt variant.
 struct CatalogEntry {

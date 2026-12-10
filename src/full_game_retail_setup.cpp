@@ -6,7 +6,6 @@
 #include "btb/full_game_generic_ui.hpp"
 #include "btb/full_game_golf.hpp"
 #include "btb/full_game_herding.hpp"
-#include "btb/full_game_herding_event_simulation.hpp"
 #include "btb/full_game_maze.hpp"
 #include "btb/full_game_park_designer.hpp"
 #include "btb/full_game_park_designer_native.hpp"
@@ -16,7 +15,6 @@
 #include "btb/full_game_spud_maze.hpp"
 #include "btb/full_game_squirrel.hpp"
 #include "btb/full_game_ui_bitmaps.hpp"
-#include "btb/herding_native_pickles_motion.hpp"
 
 #include <array>
 #include <cctype>
@@ -246,10 +244,7 @@ bool configure_retail_game(GameRoot& game, const RetailGameSetup& setup, RetailG
                                 records[static_cast<std::size_t>(profile)].get(progress::Slot::SpudMaze) == 1;
                      }));
     game.install(ActivityId::Herding,
-                 std::make_unique<HerdingDriver>(
-                     activity_dir(root, {"Data", "SubGame1"}),
-                     std::make_unique<HerdingEventSimulation>(std::make_unique<NativePicklesMotionSource>(*rng)), 0,
-                     rng));
+                 std::make_unique<HerdingDriver>(activity_dir(root, {"Data", "SubGame1"}), 0, rng));
 
     auto fireworks = std::make_unique<FireworksDriver>(
         activity_dir(root, {"Data", "SubGameFirework"}), profile_dir, setup.movies.open_fireworks_pre_show,

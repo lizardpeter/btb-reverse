@@ -267,6 +267,8 @@ struct ActivityFrameInput {
     bool keyboard_click_pulse{};
     // Spud Maze's IsSoundIdPlaying queries: 0x2D0..0x2D5.
     std::optional<std::array<bool,6>> spud_voice_playing{};
+    // Pets Corner's IsSoundIdPlaying queries: the grumbles 0x331..0x339.
+    std::optional<std::array<bool,9>> herding_grumble_playing{};
     // Original DAT_0044DE0C; supplied by the physical Win32 host.
     // Source fixtures default to the fullscreen branch.
     bool original_windowed_display{};

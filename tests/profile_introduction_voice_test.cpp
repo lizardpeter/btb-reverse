@@ -3,6 +3,7 @@
 // number of named profiles. Behaviour confirmed against the unmodified retail
 // executable under tools/retail_emu (welcome 0x12E, then 0x12F with no
 // profiles, in the same frame order).
+#include "retail_sound_catalog_rows.hpp"
 #include "btb/full_game_audio.hpp"
 
 #include <cstdlib>
@@ -22,8 +23,8 @@ void check(bool ok, const char* what) {
 
 AudioEffectPlanner planner_with_catalog() {
     AudioEffectPlanner planner;
-    std::istringstream catalog(
-        "EN_BOB_01.wav 302\nEN_BOB_02.wav 303\nEN_BOB_03.wav 304\nEN_BOB_07.wav 308\n");
+    std::istringstream catalog(btb::test::positional_catalog(
+        "EN_BOB_01.wav 302\nEN_BOB_02.wav 303\nEN_BOB_03.wav 304\nEN_BOB_07.wav 308\n"));
     check(planner.load_catalog(catalog).success, "catalog loads");
     return planner;
 }

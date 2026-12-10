@@ -675,7 +675,7 @@ int main() {
     assert(toolbar_step.open_confirmation);
     assert(toolbar_step.confirmation_context == 2);
     assert(toolbar_step.hover_sound_id &&
-           *toolbar_step.hover_sound_id == 544); // MP_PIC_09
+           *toolbar_step.hover_sound_id == 544); // binklist row 544: MP_PIC_10
     assert(!toolbar_step.action_sound_id);
 
     // Delete toggles its cursor. Entering may emit both first-hover MP_*_10
@@ -694,7 +694,7 @@ int main() {
     assert(delete_toolbar.delete_mode);
     assert(delete_toolbar.cursor.kind == EditorCursorKind::Delete);
     assert(toolbar_step.hover_sound_id &&
-           *toolbar_step.hover_sound_id == 519); // MP_BOB_10
+           *toolbar_step.hover_sound_id == 519); // binklist row 519: MP_BOB_09
     assert(toolbar_step.action_sound_id &&
            *toolbar_step.action_sound_id == 520); // MP_BOB_11
 

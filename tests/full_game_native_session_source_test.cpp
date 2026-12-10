@@ -1,3 +1,4 @@
+#include "retail_sound_catalog_rows.hpp"
 #include "btb/full_game_native_session.hpp"
 #include "btb/full_game_generic_ui.hpp"
 
@@ -377,7 +378,7 @@ public:
          Device device;
          auto session=std::make_unique<NativeGameSession>(*game,device,
              OriginalAssetResolver{directory},startup_fixture(),walkthroughs);
-         std::istringstream sounds(voice_text.str());
+         std::istringstream sounds(btb::test::positional_catalog(voice_text.str()));
          assert(session->load_sound_catalog(sounds).success);
          const auto opened=session->tick({},false,false);
          assert(opened.submitted&&!opened.failure&&opened.walkthrough_opened);
@@ -448,7 +449,7 @@ int main() {
         auto session_storage=std::make_unique<NativeGameSession>(
             game,device,OriginalAssetResolver{directory},startup_fixture(),walkthrough_fixture());
         auto& session=*session_storage;
-        std::istringstream sounds("replay.wav 573\n");
+        std::istringstream sounds(btb::test::positional_catalog("replay.wav 573\n"));
         assert(session.load_sound_catalog(sounds).success);
         game.set_outer_state(State::GolfInit);
         assert(session.tick({},false,false).submitted);
@@ -1259,7 +1260,7 @@ int main() {
         Device device;device.snapshot_support=true;
         auto session=std::make_unique<NativeGameSession>(*game,device,
             OriginalAssetResolver{directory},startup_fixture(),walkthrough_fixture());
-        std::istringstream sounds("help_intro.wav 476\nhelp_hover.wav 455\n");
+        std::istringstream sounds(btb::test::positional_catalog("help_intro.wav 476\nhelp_hover.wav 455\n"));
         assert(session->load_sound_catalog(sounds).success);
         assert(session->tick({},false,false).submitted);
         ActivityFrameInput input{};
@@ -1315,7 +1316,7 @@ int main() {
         Device device;device.snapshot_support=true;
         auto session=std::make_unique<NativeGameSession>(*game,device,
             OriginalAssetResolver{directory},startup_fixture(),walkthrough_fixture());
-        std::istringstream sounds("options_intro.wav 572\n");
+        std::istringstream sounds(btb::test::positional_catalog("options_intro.wav 572\n"));
         assert(session->load_sound_catalog(sounds).success);
         checked(session->tick({},false,false));
         checked(session->tick({},false,false)); // present the instruction artwork too
@@ -1370,7 +1371,7 @@ int main() {
         Device device;device.snapshot_support=true;
         auto session=std::make_unique<NativeGameSession>(*game,device,
             OriginalAssetResolver{directory},startup_fixture(),walkthrough_fixture());
-        std::istringstream sounds("help_intro.wav 476\nhelp_hover.wav 455\noptions_intro.wav 572\n");
+        std::istringstream sounds(btb::test::positional_catalog("help_intro.wav 476\nhelp_hover.wav 455\noptions_intro.wav 572\n"));
         assert(session->load_sound_catalog(sounds).success);
         assert(session->tick({},false,false).submitted);
         assert(session->tick({},false,false).submitted);

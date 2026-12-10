@@ -104,13 +104,16 @@ def main():
     p.add_argument("--rebuild", type=Path, default=HERE.parents[1] / "build/rel/btb_headless_game_trace")
     p.add_argument("--max-frames", type=int, default=200_000)
     p.add_argument("--reuse", action="store_true", help="score the traces already in <out> without re-running")
+    p.add_argument("--rebuild-only", action="store_true",
+                   help="keep the original trace in <out>; re-run only the rebuild")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     orig_dir, re_dir = a.out / "original", a.out / "rebuild"
     re_dir.mkdir(exist_ok=True)
-    if not a.reuse:
+    if not a.reuse and not a.rebuild_only:
         subprocess.run([sys.executable, str(HERE / "run.py"), str(a.root), "--frames", str(a.max_frames),
                         "--out", str(orig_dir), "--script", str(a.script), "--seconds", "1200"], check=False)
+    if not a.reuse:
         import shutil
         shutil.rmtree(re_dir / "profiles", ignore_errors=True)  # every run starts with no saved players
         subprocess.run([str(a.rebuild), str(a.root), str(a.script), str(a.max_frames), str(re_dir / "trace.json"),

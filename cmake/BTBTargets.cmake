@@ -1164,10 +1164,7 @@ add_library(btb_recompiled_core STATIC
     ${BTB_ROOT}/src/full_game_profile_screen_native.cpp
     ${BTB_ROOT}/src/golf_activity.cpp
     ${BTB_ROOT}/src/full_game_herding.cpp
-    ${BTB_ROOT}/src/full_game_herding_event_simulation.cpp
-    ${BTB_ROOT}/src/herding_native_pickles_motion.cpp
-    ${BTB_ROOT}/src/herding_behavior_bridge.cpp
-    ${BTB_ROOT}/src/full_game_herding_presentation.cpp
+    ${BTB_ROOT}/src/herding_retail.cpp
     ${BTB_ROOT}/src/full_game_front_end.cpp
     ${BTB_ROOT}/src/full_game_generic_ui.cpp
     ${BTB_ROOT}/src/full_game_startup_movies.cpp
@@ -1349,25 +1346,14 @@ add_test(NAME maze_package_pickup_source
 # Rebased Squirrel gameplay and progression CI after Pilchard.
 # Native retail Pets Corner initializer, Farmer Pickles navigation and
 # source-owned (not fabricated) animal population and completion state.
-add_executable(btb_full_game_herding_firstpass_native_tests
-    ${BTB_ROOT}/tests/full_game_herding_firstpass_native_test.cpp)
-target_link_libraries(btb_full_game_herding_firstpass_native_tests PRIVATE
-    btb_recompiled_core)
-btb_require_cpp26(btb_full_game_herding_firstpass_native_tests PRIVATE)
-add_test(NAME full_game_herding_firstpass_native
-    COMMAND btb_full_game_herding_firstpass_native_tests)
 # Optional read-only installed-data playthrough, independent of hosted CI assets.
 add_executable(btb_retail_herding_playthrough EXCLUDE_FROM_ALL
     ${BTB_ROOT}/tools/native/retail_herding_playthrough.cpp)
 target_link_libraries(btb_retail_herding_playthrough PRIVATE btb_recompiled_core)
 btb_require_cpp26(btb_retail_herding_playthrough PRIVATE)
-set(BTB_HERDING_INTEGRATED_TARGETS btb_full_game_herding_firstpass_native_tests)
+set(BTB_HERDING_INTEGRATED_TARGETS)
 foreach(test_name IN ITEMS
-    full_game_herding_event_simulation_source
-    full_game_herding_retail_map_source
-    full_game_herding_presentation_source
     full_game_herding_source
-    herding_behavior_bridge_source
 )
     set(target_name btb_${test_name}_tests)
     add_executable(${target_name} ${BTB_ROOT}/tests/${test_name}_test.cpp)

@@ -1,0 +1,62 @@
+# New player, then Pets Corner (herding) on Medium, walked around.
+# Skip the intro, create a player called BOB on the first sign, reach the activity select.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 6000
+mark activity-select
+move 465 280
+wait 500
+click
+wait_state 13
+wait 3000
+move 253 405
+wait 500
+click
+wait 1000
+mark herding-medium
+move 455 407
+wait 500
+click
+wait_state 15
+frames 200
+mark start
+move 250 60
+frames 330
+mark food
+hold 0x28
+frames 80
+release 0x28
+hold 0x27
+frames 420
+release 0x27
+mark herd
+hold 0x26
+frames 260
+release 0x26
+mark north
+hold 0x25
+frames 120
+release 0x25
+frames 300
+mark pen
+move 560 400
+frames 600
+mark roam

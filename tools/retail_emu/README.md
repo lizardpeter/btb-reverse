@@ -54,7 +54,8 @@ exactly as the original does.
 
 Bink frames are not decoded on the original side, so screens that show a
 movie are not pixel-compared. `compare.py --reuse` re-scores the traces
-already in the output folder without running either game again.
+already in the output folder without running either game again;
+`--rebuild-only` keeps the original trace and re-runs only the rebuild.
 
 ## Results
 
@@ -74,9 +75,16 @@ every mark.
 | `adventure1` | the Adventure Playground maze |
 | `adventure2`, `golf_full` | Golf: five shots, end voices, the play-again prompt |
 | `bobs_band` | Bob's Band editor |
+| `herding`, `herding_full` | Pets Corner on Medium: mouse and arrow-key steering, a food pickup, a follower, the wrong-pen voice, Scruffty's patrol |
 
 A match covers the paths a script exercises, not every branch of an
-activity (for example, the maze scripts end before Spud spawns).
+activity (for example, the maze scripts end before Spud spawns, and
+`herding_full` does not pen an animal).
+
+The sound table is positional: the SoundManager (00402B00) stores each
+`binklist.txt` filename at its row, and the number on the row is never used
+for playback. 43 rows list a different number (row 938 is `ZPC_PIC_06.wav`
+but lists 939); `herding_full` caught the rebuild keying on that number.
 
 ## Behaviour of the original game
 
@@ -97,5 +105,10 @@ These are reproduced, not fixed, in the faithful build:
   is never reset, so the ball's step cadence carries over between games.
   The comment block in `golfdata.txt` mislabels the hole hot spot and the
   frame size.
+- Pets Corner: windowed play forces Easy. The follower count `0x0050B31C`
+  is only ever decremented. A follower that reaches its pen slot steers by
+  a stale angle, an animal's direction is not wrapped after the fence
+  pushes it back, a `rand()` is drawn and discarded on pen entry, and the
+  animals' sprite left edge carries over between plays.
 - Bob's Band reads the conductor positions and sizes from
   `machinedata.txt` and discards them; the executable's own table is used.

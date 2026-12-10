@@ -20,7 +20,12 @@
     "adventure1": "tools/retail_emu/scripts/adventure1.txt",
     "adventure2": "tools/retail_emu/scripts/adventure2.txt",
     "golf_full": "tools/retail_emu/scripts/golf_full.txt",
-    "bobs_band": "tools/retail_emu/scripts/bobs_band.txt"
+    "bobs_band": "tools/retail_emu/scripts/bobs_band.txt",
+    "herding": "tools/retail_emu/scripts/herding.txt",
+    "herding_full": "tools/retail_emu/scripts/herding_full.txt"
   },
-  "scope": "A match covers the paths a script exercises, not every branch (the maze scripts end before Spud spawns)."
+  "scope": "A match covers the paths a script exercises, not every branch (the maze scripts end before Spud spawns; herding_full does not pen an animal).",
+  "corrections": [
+    "2026-12-10: sound IDs are binklist row positions (00402B00); the rebuild had keyed them on the listed number. All fourteen scripts re-run and match."
+  ]
 }

@@ -32,11 +32,15 @@ CatalogLoadResult SoundCatalog::read(std::istream& stream) {
                 "invalid retail binklist filename, numeric sound ID or extra field"
             };
         }
-        const auto index = static_cast<std::size_t>(id);
-        if (candidate[index].present) {
-            return {false, count, line_number, "duplicate retail sound ID"};
+        // 0x00402B85: fscanf("%s %d") writes the filename into record
+        // count (this+0x1018+count*0x14) and the listed number into a parallel
+        // array at this+0x6608 that playback never reads. A sound ID is the
+        // record position, not the listed number: 43 retail rows disagree
+        // (e.g. row 938 is ZPC_PIC_06.wav listed as 939).
+        if (count >= candidate.size()) {
+            return {false, count, line_number, "retail binklist has too many rows"};
         }
-        candidate[index] = {true, std::move(filename)};
+        candidate[count] = {true, std::move(filename)};
         ++count;
     }
 

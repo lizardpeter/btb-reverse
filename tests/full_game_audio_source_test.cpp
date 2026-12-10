@@ -4,31 +4,49 @@
 #include <cassert>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
+#include <initializer_list>
 
 using namespace btb::full_game;
 
+namespace {
+// Retail rows are positional: row N is sound ID N whatever number it lists.
+std::string catalog_rows(std::initializer_list<std::pair<int, const char*>> named, int rows) {
+    std::string text;
+    for (int i = 0; i < rows; ++i) {
+        std::string name = "FILL_" + std::to_string(i) + ".wav";
+        for (const auto& [id, file] : named) if (id == i) name = file;
+        text += name + " " + std::to_string(i) + "\r\n";
+    }
+    return text;
+}
+}
+
 int main() {
     AudioEffectPlanner planner;
-    std::istringstream original_like_catalog(
-        "MP_BOB_01.wav 510\r\n"
-        "MP_BOB_02.wav\t511\r\n"
-        "MP_WEN_01.wav 523\n"
-        "MP_PIC_01.wav 536\n"
-        "PA_BOB_01.wav 573\n");
+    // 0x00402B85 stores filenames in read order; the listed number is ignored
+    // for playback (retail row 938 is ZPC_PIC_06.wav listed as 939).
+    std::istringstream swapped("a.wav 1\nb.wav\t0\n");
+    assert(planner.load_catalog(swapped).success);
+    assert(planner.catalog().find(0)->filename == "a.wav");
+    assert(planner.catalog().find(1)->filename == "b.wav");
+
+    std::istringstream original_like_catalog(catalog_rows(
+        {{510, "MP_BOB_01.wav"}, {511, "MP_BOB_02.wav"}, {573, "PA_BOB_01.wav"}}, 574));
     auto parsed = planner.load_catalog(original_like_catalog);
     assert(parsed.success);
-    assert(parsed.entries == 5);
+    assert(parsed.entries == 574);
     assert(planner.catalog().find(510));
     assert(planner.catalog().find(510)->filename == "MP_BOB_01.wav");
-    assert(planner.catalog().find(509) == nullptr);
+    assert(planner.catalog().find(574) == nullptr);
 
-    std::istringstream duplicate("test.wav 510\nother.wav 510\n");
-    const auto bad = planner.load_catalog(duplicate);
+    std::istringstream damaged("test.wav 510\nother.wav\n");
+    const auto bad = planner.load_catalog(damaged);
     assert(!bad.success);
     assert(bad.error_line == 2);
     // Reject damaged replacements without losing the installed catalog.
-    assert(planner.catalog().size() == 5);
+    assert(planner.catalog().size() == 574);
     assert(planner.catalog().find(510)->filename == "MP_BOB_01.wav");
 
     // Original managed Play acquisition plays a newly loaded buffer twice.
@@ -156,9 +174,8 @@ int main() {
     // 0x00401000 uses priority 50 / arbitration class 2, with an optional
     // StopAllManagedSounds BEFORE trying the new voice.
     AudioEffectPlanner help;
-    std::istringstream help_catalog(
-        "voice0.wav 510\n"
-        "voice1.wav 511\n");
+    std::istringstream help_catalog(catalog_rows(
+        {{510, "voice0.wav"}, {511, "voice1.wav"}}, 512));
     assert(help.load_catalog(help_catalog).success);
     const auto base_voice = help.plan_help_voice(510,false,{});
     assert(base_voice.managed_results.size()==1);
@@ -182,7 +199,7 @@ int main() {
     // 00402F60 reap keeps an active group running until it really stops,
     // then stops and rewinds it. Source models are wired to planner.reap.
     AudioEffectPlanner reaper;
-    std::istringstream reap_catalog("voice.wav 510\n");
+    std::istringstream reap_catalog(catalog_rows({{510, "voice.wav"}}, 511));
     assert(reaper.load_catalog(reap_catalog).success);
     assert(reaper.plan_help_voice(510,false,{}).managed_results[0].status==1);
     ManagedSoundObservation still_playing{};
@@ -198,10 +215,8 @@ int main() {
     // class 1 with input-interruptible marker; defers first followup when
     // an actual managed voice is already playing.
     AudioEffectPlanner park;
-    std::istringstream park_catalog(
-        "first.wav 510\n"
-        "second.wav 511\n"
-        "playagain.wav 573\n");
+    std::istringstream park_catalog(catalog_rows(
+        {{510, "first.wav"}, {511, "second.wav"}, {573, "playagain.wav"}}, 574));
     assert(park.load_catalog(park_catalog).success);
     const auto started=park.plan_park_designer_voice(510,0,{});
     assert(started.managed_results[0].status==1);

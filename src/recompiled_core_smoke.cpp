@@ -39,7 +39,6 @@
 #include "btb/full_game_fireworks.hpp"
 #include "btb/full_game_golf.hpp"
 #include "btb/full_game_herding.hpp"
-#include "btb/full_game_herding_event_simulation.hpp"
 #include "btb/full_game_park_designer.hpp"
 #include "btb/full_game_runtime.hpp"
 #include "btb/sound_manager.hpp"
@@ -128,13 +127,9 @@ bool verify_linked_recompiled_core() {
     root.install(ActivityId::ParkDesigner,
                  std::make_unique<ParkDesignerDriver>(
                      std::filesystem::path{},std::filesystem::path{}));
-    // Force the recovered Herding event/behavior implementation into the
-    // executable vtable closure. Its original continuous-motion provider
-    // is not available: this must still fail, not synthesize motion.
+    // Without herd.txt the Pets Corner port must fail, not synthesize a field.
     root.install(ActivityId::Herding,
-                 std::make_unique<HerdingDriver>(
-                     std::filesystem::path{},
-                     std::make_unique<HerdingEventSimulation>(nullptr),0));
+                 std::make_unique<HerdingDriver>(std::filesystem::path{},0));
 
     const auto rejected_missing_source = [&](ActivityId id) {
         const auto& entry=kActivities[static_cast<std::size_t>(id)];
@@ -159,9 +154,15 @@ bool verify_linked_recompiled_core() {
     // and NativeGameSession. 0x00402CF0 / 0x00402E10 execute here rather than
     // any gameplay-specific replay "event-model" duplicate.
     AudioEffectPlanner audio{};
-    std::istringstream original_catalog(
-        "ORIGINAL_A.wav 510\n"
-        "ORIGINAL_B.wav 511\n");
+    // Sound IDs are binklist rows (0x00402B85), so IDs 510/511 need 512 rows.
+    std::string catalog_text;
+    for (int row = 0; row < 512; ++row) {
+        catalog_text += (row == 510 ? std::string("ORIGINAL_A.wav")
+                         : row == 511 ? std::string("ORIGINAL_B.wav")
+                                      : "ROW_" + std::to_string(row) + ".wav") +
+                        " " + std::to_string(row) + "\n";
+    }
+    std::istringstream original_catalog(catalog_text);
     if (!audio.load_catalog(original_catalog).success) {
         return false;
     }

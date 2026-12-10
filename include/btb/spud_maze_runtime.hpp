@@ -156,7 +156,7 @@ struct HammerDrop {
 [[nodiscard]] constexpr std::int32_t no_hammer_sound_id(
     std::int32_t random_bit) noexcept {
     return random_bit >= 0 && random_bit < 2
-        ? 709 + random_bit  // SS1_BOB_16/17
+        ? 709 + random_bit  // binklist rows 709/710: SS1_BOB_15/17
         : -1;
 }
 

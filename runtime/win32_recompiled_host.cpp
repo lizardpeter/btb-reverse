@@ -12,8 +12,6 @@
 #include "btb/win32_native_spud_skate_movies.hpp"
 #include "btb/win32_native_fireworks_movie_bank.hpp"
 #include "btb/fireworks_show_native.hpp"
-#include "btb/full_game_herding_event_simulation.hpp"
-#include "btb/herding_native_pickles_motion.hpp"
 #include "btb/retail_crt_random.hpp"
 #include "btb/full_game_dino.hpp"
 #include "btb/full_game_profile_screen_native.hpp"

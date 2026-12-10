@@ -116,6 +116,10 @@ NativeSessionFrame NativeGameSession::tick(
     for(std::size_t i=0;i<input.spud_voice_playing->size();++i)
         (*input.spud_voice_playing)[i]=sound::is_sound_id_playing(
             effects_.audio().manager(),0x2D0+static_cast<int>(i),physical.managed.playing);
+    input.herding_grumble_playing.emplace();
+    for(std::size_t i=0;i<input.herding_grumble_playing->size();++i)
+        (*input.herding_grumble_playing)[i]=sound::is_sound_id_playing(
+            effects_.audio().manager(),0x331+static_cast<int>(i),physical.managed.playing);
     if(global_movie_paused_)physical.global_movie_finished=false;
     input.original_global_movie_finished = physical.global_movie_finished;
     input.original_global_movie_skip_pulse =
