@@ -43,15 +43,16 @@ wait 500
 click
 # Anchor to the run state so in-game input lands on the same game frame.
 wait_state 27
-wait 6000
+# Spud Skate runs at the movies' 15 frames a second: count frames.
+frames 90
 mark play-start
 move 300 250
-wait 800
+frames 12
 click
-wait 3000
+frames 45
 mark play-click
 move 200 300
-wait 800
+frames 12
 click
-wait 5000
+frames 75
 mark play-later

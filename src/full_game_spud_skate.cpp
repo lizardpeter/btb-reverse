@@ -163,6 +163,9 @@ ActivityFrameOutput SpudSkateDriver::advance(
         out.fatal_error="Spud Skate needs its original initialized Bink streams";
         return out;
     }
+    // 00424D10: 0x0043ED18 = (cursor y > 400) before the playback update,
+    // so 004084B0 draws the pointer only over the toolbar strip.
+    out.suppress_original_default_cursor=!(input.pointer_y>400);
     SpudSkateMovieFrame frame{};
     std::string error;
     if(!movies_->observe(frame,error)) {

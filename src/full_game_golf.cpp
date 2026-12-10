@@ -237,6 +237,9 @@ ActivityFrameOutput GolfDriver::advance(
     // remaining, it draws only while the managed sound bank is busy.
     if(!round_->finished() || input.managed_sound_playing)
         out=compose_frame(round_->snapshot());
+    // 00415830: while attempts remain (0x0050ABB0 > 0), 0x0043ED18 =
+    // (cursor y > 400): the pointer shows only over the toolbar.
+    if(!round_->finished())out.suppress_original_default_cursor=!(input.pointer_y>400);
     if(!queued_input_)action.feedback_audio_finished=!input.managed_sound_playing;
     queued_input_.reset();
 

@@ -5,6 +5,8 @@ btb_headless_game_trace interpret the same text:
 
     wait_state <n>     block until the 68-state dispatcher reaches state n
     wait <ms>          block for a virtual-time interval
+    frames <n>         block for n game frames (where movie pacing makes
+                       the two clocks quantize differently)
     move <x> <y>       put the cursor at (x, y)
     click              press the left button, release it on the next frame
     key <vk>           tap a virtual key (down this frame, up next frame)
@@ -79,6 +81,12 @@ class Runner:
                 if self.wait_until is None:
                     self.wait_until = emu.clock_ms + int(step[1])
                 if emu.clock_ms < self.wait_until:
+                    return
+                self.wait_until = None
+            elif op == "frames":
+                if self.wait_until is None:
+                    self.wait_until = frame + int(step[1])
+                if frame < self.wait_until:
                     return
                 self.wait_until = None
             elif op == "move":

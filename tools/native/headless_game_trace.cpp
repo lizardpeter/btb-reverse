@@ -297,6 +297,7 @@ struct Runner {
     std::vector<unsigned> release_keys;
     std::ostringstream marks;
     bool first_mark = true;
+    std::optional<int> wait_frame;
     std::string error;
 
     bool done() const { return index >= steps.size(); }
@@ -337,6 +338,10 @@ struct Runner {
                 if (!wait_until) wait_until = ms + static_cast<std::uint32_t>(std::stoul(s[1]));
                 if (ms < *wait_until) return;
                 wait_until.reset();
+            } else if (op == "frames") {
+                if (!wait_frame) wait_frame = frame + std::stoi(s[1]);
+                if (frame < *wait_frame) return;
+                wait_frame.reset();
             } else if (op == "move") {
                 px = std::stoi(s[1]);
                 py = std::stoi(s[2]);
