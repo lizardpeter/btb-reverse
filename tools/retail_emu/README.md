@@ -27,26 +27,75 @@ python tools/retail_emu/run.py <game-root> --frames 3000 --png-every 250 --out o
 
 ## Scripts
 
-Both runners interpret the same state-driven script (`scripts.py` documents
-the ops): `wait_state`, `wait`, `move`, `click`, `key`, `char`, `mark`.
-Waiting on the 68-state dispatcher (`0x0044DE14` / `dispatcher.current_state`)
-instead of frame numbers keeps the two games aligned even though the
-original's frames stretch while it spin-waits on Bink.
+Both runners interpret the same state-driven script; `scripts.py` documents
+the ops (`wait_state`, `wait`, `frames`, `move`, `click`, `key`, `hold`,
+`release`, `char`, `mark`). Waiting on the 68-state dispatcher
+(`0x0044DE14` / `dispatcher.current_state`) instead of frame numbers keeps
+the two games aligned even though the original's frames stretch while it
+spin-waits on Bink. Inside an activity, scripts anchor on its run state and
+then count `frames`, so in-game input lands on the same game frame on both
+sides.
+
+Input timing follows the original: DirectInput is polled at the end of
+`RunActiveGameFrame`, so the rebuild sees a script's input one frame later,
+exactly as the original does.
 
 ## What the comparison checks
 
 - the sequence of dispatcher states;
 - every managed/backing/sample sound started, in order;
+- `rand()` consumption per state visit (`randdiff.py <out>`), from the CRT
+  LCG on both sides;
 - the composed 640x480 frame at each `mark` (original: its own DirectDraw
   output; rebuild: its ordered draw list composed from the same BMPs).
+  `PreparePlayAgainTransition` (0042CFD0) captures the back buffer and the
+  play-again screen redraws it under keyed art; the rebuild records both
+  events and the compositor repaints the captured frame.
 
 Bink frames are not decoded on the original side, so screens that show a
-movie are not pixel-compared.
+movie are not pixel-compared. `compare.py --reuse` re-scores the traces
+already in the output folder without running either game again.
 
-## Findings so far
+## Results
 
-- The profile-screen welcome voice (`RunMainGameFlow` case 1, 0042A53D) and
-  its click gate (sound-manager byte +0x7FB) were missing from the
-  reconstruction; fixed and covered by `tests/profile_introduction_voice_test.cpp`.
-- Retail `0x00406CB0` calls `fclose(NULL)` and crashes when `Exe\error.txt`
-  is absent (recorded for the enhanced build).
+Every script below matches the original exactly: the same states, the same
+sounds in the same order, the same `rand()` draws and identical pixels at
+every mark.
+
+| Script | Covers |
+|---|---|
+| `new_player`, `profile_screen` | profile signs, name entry, welcome voice |
+| `dino` | Dinosaur Discovery |
+| `squirrel` | Squirrel's Skyscraper |
+| `park` | Park Designer |
+| `fireworks` | Fireworks |
+| `spud_maze` | Spud Skate (the script name predates the activity names) |
+| `spud_skate` | Spud Maze, including walking and a repair |
+| `adventure1` | the Adventure Playground maze |
+| `adventure2`, `golf_full` | Golf: five shots, end voices, the play-again prompt |
+| `bobs_band` | Bob's Band editor |
+
+A match covers the paths a script exercises, not every branch of an
+activity (for example, the maze scripts end before Spud spawns).
+
+## Behaviour of the original game
+
+These are reproduced, not fixed, in the faithful build:
+
+- `0x00406CB0` calls `fclose(NULL)` and crashes when `Exe\error.txt` is
+  absent.
+- The Maze and the Spud Maze share one block of globals, and neither init
+  resets all of it: Bob's facing, previous position, movement axis, slide
+  state and the roaming character's fields carry over between plays and
+  between the two activities (`retail_maze_shared_globals.hpp`).
+- Both mazes restart the hurry voice on every frame while the timer reads
+  15 seconds.
+- The Spud Maze's Pilchard repeat guards (`0x0051453C`, `0x00514548`) are
+  tested but never written.
+- Golf always gives five shots; the per-difficulty attempts in
+  `golfdata.txt` are read and never used. The flight counter `0x0050AF08`
+  is never reset, so the ball's step cadence carries over between games.
+  The comment block in `golfdata.txt` mislabels the hole hot spot and the
+  frame size.
+- Bob's Band reads the conductor positions and sizes from
+  `machinedata.txt` and discards them; the executable's own table is used.

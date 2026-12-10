@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-09",
+  "tool": "tools/retail_emu/compare.py (original executable c6e35972... under Unicorn vs btb_headless_game_trace)",
+  "checks": [
+    "dispatcher state sequence",
+    "sounds started, in order",
+    "rand() consumption per state visit",
+    "composed frame at every mark"
+  ],
+  "result": "exact match on all checks for every script",
+  "scripts": {
+    "new_player": "tools/retail_emu/scripts/new_player.txt",
+    "profile_screen": "tools/retail_emu/scripts/profile_screen.txt",
+    "dino": "tools/retail_emu/scripts/dino.txt",
+    "squirrel": "tools/retail_emu/scripts/squirrel.txt",
+    "park": "tools/retail_emu/scripts/park.txt",
+    "fireworks": "tools/retail_emu/scripts/fireworks.txt",
+    "spud_maze": "tools/retail_emu/scripts/spud_maze.txt",
+    "spud_skate": "tools/retail_emu/scripts/spud_skate.txt",
+    "adventure1": "tools/retail_emu/scripts/adventure1.txt",
+    "adventure2": "tools/retail_emu/scripts/adventure2.txt",
+    "golf_full": "tools/retail_emu/scripts/golf_full.txt",
+    "bobs_band": "tools/retail_emu/scripts/bobs_band.txt"
+  },
+  "scope": "A match covers the paths a script exercises, not every branch (the maze scripts end before Spud spawns)."
+}
