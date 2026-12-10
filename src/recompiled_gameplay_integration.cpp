@@ -207,7 +207,9 @@ bool verify_integrated_activity_fixtures() {
     game.set_outer_state(game_flow::State::BobsBandInit);
     if(game.advance({}).kind!=FrameKind::ActivityInitialized||
        !band_live->activity())return false;
-    if(game.advance(click(245,295)).kind!=FrameKind::ActivityUpdated)return false;
+    // 0041FB90 tests the cursor moved 5 px (10 with a brick held) against
+    // machinedata.txt's regions: Roley 1 s, then grid cell (0, 0).
+    if(game.advance(click(275,272)).kind!=FrameKind::ActivityUpdated)return false;
     if(game.advance(click(45,311)).kind!=FrameKind::ActivityUpdated ||
        band_live->activity()->editor().composition().at({0,0})!=0)
         return false;

@@ -117,7 +117,7 @@ Draw BobsBandDriver::convert_draw(
             break;
         }
         const auto i = static_cast<std::size_t>(command.index);
-        const auto size = data.conductor_sizes[i];
+        const auto size = bobs_band::kConductorFrameSizes[i];
         out.source_asset = std::string(bobs_band::kConductorSprites[i]);
         out.source_rectangle = Rect{
             command.source_frame * size.width,
@@ -153,6 +153,7 @@ ActivityFrameOutput BobsBandDriver::advance(
         input.elapsed_centiseconds,
         input.frame_delta,
         input.random_value,
+        input.pointer_release_pulse,
     };
 
     auto frame = activity_->advance(band_input);

@@ -33,6 +33,9 @@ struct HitRectangle {
 struct MachineData {
     std::array<Point,10> machine_positions{};
     std::array<Size,10> machine_sizes{};
+    // 0041D7C0 reads the conductor positions and sizes into stack locals
+    // and discards them: the draw uses kConductorFrameSizes and the fixed
+    // positions in .data (0x00444D20) instead.
     std::array<Point,3> conductor_positions{};
     std::array<Size,3> conductor_sizes{};
     std::array<int,3> conductor_idle_frame_counts{};
@@ -52,6 +55,10 @@ inline constexpr std::array<std::string_view,10> kShortAndLongSprites{
     "Data\\SubGameOpen\\SCOOP1SEC.bmp",
     "Data\\SubGameOpen\\SCOOP2SEC.bmp",
 };
+
+// 0x00444D38: the conductor cells DrawGrandOpeningCompositionAndMachines
+// (0041F090) cuts, indexed by the conductor. Never written at run time.
+inline constexpr std::array<Size,3> kConductorFrameSizes{{{85,78},{68,80},{78,85}}};
 
 inline constexpr std::array<std::string_view,3> kConductorSprites{
     "Data\\SubGameOpen\\BOBINSTAND.bmp",

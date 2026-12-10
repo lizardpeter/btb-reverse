@@ -31,16 +31,34 @@ std::optional<Toolbar> Activity::toolbar_hit(int x, int y) noexcept {
     return std::nullopt;
 }
 
-EditResult Activity::click(int x, int y) {
-    // Runtime state 9 has a second hard-coded Stop region corresponding to
-    // action 22 in the 132-record editor hit table.
-    if (editor_.state() == InternalState::Playback &&
-        x > 251 && x < 301 && y > 415 && y < 463) {
-        editor_.stop_playback();
-        playback_.stop();
-        return {EditEvent::StopPlayback};
+std::optional<RegionHit> Activity::hit_regions(int x, int y) const noexcept {
+    // The test point is the cursor moved 10 px while a brick is held
+    // (0x00512188 == 1), else 5 px; every rectangle is strict.
+    const int offset = editor_.state() == InternalState::BrickSelected ? 10 : 5;
+    x += offset;
+    y += offset;
+    int index = 0;
+    for (int row = 0; row < kRows; ++row) {
+        for (int column = 0; column < kSeconds; ++column, ++index) {
+            const HitRectangle cell{kGridX + column * kCellWidth, kGridY + row * kCellHeight,
+                                    kGridX + (column + 1) * kCellWidth,
+                                    kGridY + (row + 1) * kCellHeight};
+            if (cell.strict_contains(x, y)) return RegionHit{11, index};
+        }
     }
+    for (int machine = 0; machine < static_cast<int>(data_.machine_static_animation_rects.size());
+         ++machine, ++index) {
+        if (data_.machine_static_animation_rects[static_cast<std::size_t>(machine)].strict_contains(x, y))
+            return RegionHit{machine, index};
+    }
+    if (HitRectangle{251, 415, 301, 463}.strict_contains(x, y)) return RegionHit{22, index};
+    ++index;
+    if (HitRectangle{340, 415, 395, 463}.strict_contains(x, y)) return RegionHit{23, index};
+    return std::nullopt;
+}
 
+EditResult Activity::click(int x, int y) {
+    // 00420030 runs UpdateGrandOpeningToolbar before the region test.
     if (auto control = toolbar_hit(x,y)) {
         return editor_.toolbar_click(*control);
     }
@@ -49,15 +67,13 @@ EditResult Activity::click(int x, int y) {
         return {};
     }
 
-    for (int i = 0; i < static_cast<int>(kPaletteHitboxes.size()); ++i) {
-        if (kPaletteHitboxes[static_cast<std::size_t>(i)]
-                .strict_contains(x,y)) {
-            return editor_.choose_machine(i);
-        }
+    const auto hit = hit_regions(x, y);
+    if (!hit) return {};
+    if (hit->action >= 0 && hit->action < kMachineCount) {
+        return editor_.choose_machine(hit->action);
     }
-
-    if (const auto cell = grid_hit(x,y)) {
-        return editor_.click_grid(*cell);
+    if (hit->action == 11) {
+        return editor_.click_grid(Cell{hit->index / kSeconds, hit->index % kSeconds});
     }
     return {};
 }
@@ -135,6 +151,16 @@ BandFrame Activity::advance(FrameInput input) {
     if (input.clear_confirmation_resolved && clear_confirmation_outstanding_) {
         editor_.resolve_clear_confirmation(input.clear_confirmation_yes);
         clear_confirmation_outstanding_ = false;
+    }
+
+    // 00420030 state 9: the region test runs every frame, and Stop (22)
+    // takes the button-up edge.
+    if (editor_.state() == InternalState::Playback && input.release_pulse) {
+        const auto hit = hit_regions(input.mouse_x, input.mouse_y);
+        if (hit && hit->action == 22) {
+            editor_.stop_playback();
+            playback_.stop();
+        }
     }
 
     EditResult edited;
