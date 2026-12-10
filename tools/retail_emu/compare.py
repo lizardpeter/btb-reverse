@@ -37,12 +37,19 @@ class Compositor:
             self.cache[tag] = read_bmp(path.read_bytes()) if path.is_file() else None
         return self.cache[tag]
 
-    def compose(self, draws):
+    def compose(self, draws, underlay=None):
         frame = np.zeros((480, 640), np.uint16)
         missing = []
         for d in draws:
             tag, srect, pos, keyed = d[4], d[5], d[6], d[7]
             clip = d[8] if len(d) > 8 else None
+            if tag == "<capture>":
+                continue
+            if tag == "<replay-underlay>":
+                # 00428E30 first redraws the frame 0042CFD0 captured.
+                if underlay is not None:
+                    frame[:] = underlay(d[0])
+                continue
             if tag == "<activity-movie>":
                 # The emulated Bink decodes no pixels (the original's movie
                 # surface stays black), so only the movie's rectangle is compared.
@@ -96,16 +103,18 @@ def main():
     p.add_argument("out", type=Path)
     p.add_argument("--rebuild", type=Path, default=HERE.parents[1] / "build/rel/btb_headless_game_trace")
     p.add_argument("--max-frames", type=int, default=200_000)
+    p.add_argument("--reuse", action="store_true", help="score the traces already in <out> without re-running")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     orig_dir, re_dir = a.out / "original", a.out / "rebuild"
     re_dir.mkdir(exist_ok=True)
-    subprocess.run([sys.executable, str(HERE / "run.py"), str(a.root), "--frames", str(a.max_frames),
-                    "--out", str(orig_dir), "--script", str(a.script), "--seconds", "1200"], check=False)
-    import shutil
-    shutil.rmtree(re_dir / "profiles", ignore_errors=True)  # every run starts with no saved players
-    subprocess.run([str(a.rebuild), str(a.root), str(a.script), str(a.max_frames), str(re_dir / "trace.json"),
-                    str(re_dir / "profiles")], check=False)
+    if not a.reuse:
+        subprocess.run([sys.executable, str(HERE / "run.py"), str(a.root), "--frames", str(a.max_frames),
+                        "--out", str(orig_dir), "--script", str(a.script), "--seconds", "1200"], check=False)
+        import shutil
+        shutil.rmtree(re_dir / "profiles", ignore_errors=True)  # every run starts with no saved players
+        subprocess.run([str(a.rebuild), str(a.root), str(a.script), str(a.max_frames), str(re_dir / "trace.json"),
+                        str(re_dir / "profiles")], check=False)
     orig = json.loads((orig_dir / "trace.json").read_text())
     reb = json.loads((re_dir / "trace.json").read_text())
     comp = Compositor(a.root)
@@ -155,6 +164,25 @@ def main():
     for d in reb["draws"]:
         draws_by_frame.setdefault(d[0], []).append(d)
     marks_o = {m[0]: i for i, m in enumerate(orig["marks"])}
+    captures = sorted(d[0] for d in reb["draws"] if d[1] == "capture")
+    # The software cursor goes on after the game frame, so it is never
+    # part of what 0042CFD0 captures.
+    drawn = sorted(f for f, ds in draws_by_frame.items()
+                   if any(d[1] not in ("flip", "capture", "cursor") for d in ds))
+
+    def underlay(at):
+        # The presented frame at the latest capture before `at`: when the
+        # capture frame drew nothing it still shows the previous frame.
+        earlier = [f for f in captures if f <= at]
+        if not earlier:
+            return np.zeros((480, 640), np.uint16)
+        shown = [f for f in drawn if f <= earlier[-1]]
+        if not shown:
+            return np.zeros((480, 640), np.uint16)
+        source = [d for d in draws_by_frame[shown[-1]] if d[1] not in ("flip", "cursor")]
+        if any(d[4] == "<replay-underlay>" for d in source) and shown[-1] >= at:
+            return np.zeros((480, 640), np.uint16)
+        return comp.compose(source, underlay)[0]
     for label, frame, _ms in reb["marks"]:
         if label not in marks_o:
             lines.append(f"| {label} | original never reached it | | |")
@@ -162,7 +190,7 @@ def main():
         i = marks_o[label]
         o_png = orig_dir / f"mark{i:02d}-{label}.png"
         draws = [d for d in draws_by_frame.get(frame, []) if d[1] != "flip"]
-        r_pix, missing = comp.compose(draws)
+        r_pix, missing = comp.compose(draws, underlay)
         o_pix = png_to_565(o_png) if o_png.exists() else np.zeros((480, 640), np.uint16)
         diff = int(np.count_nonzero(o_pix != r_pix))
         img = a.out / f"{i:02d}-{label}.png"

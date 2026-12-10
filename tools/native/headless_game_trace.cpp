@@ -206,11 +206,20 @@ public:
         error.clear();
         return true;
     }
+    // 0042CFD0 copies the presented back buffer into 0x51C298 and 00428E30
+    // redraws it under the keyed replay art. No pixels exist here, so both
+    // are recorded as events; compare.py repaints the captured frame.
     bool capture_replay_underlay(std::string& error) override {
+        std::ostringstream row;
+        row << "[" << frame << ",\"capture\",0,0,\"<capture>\",null,null,0]";
+        append(draws, first_draw, row.str());
         error.clear();
         return true;
     }
     bool draw_replay_ordered(const std::vector<fg::ResolvedDraw>& stream, std::string& error) override {
+        std::ostringstream row;
+        row << "[" << frame << ",\"replay\",0,0,\"<replay-underlay>\",null,[0,0],0]";
+        append(draws, first_draw, row.str());
         for (const auto& d : stream) record_draw(d, "replay");
         error.clear();
         return true;

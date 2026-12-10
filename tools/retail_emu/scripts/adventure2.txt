@@ -39,19 +39,19 @@ wait 500
 click
 # Anchor to the run state so in-game input lands on the same game frame.
 wait_state 55
-wait 1500
+frames 150
 move 320 409
-wait 500
+frames 50
 click
-wait 6000
+frames 600
 mark play-start
 move 300 250
-wait 800
+frames 80
 click
-wait 3000
+frames 300
 mark play-click
 move 200 300
-wait 800
+frames 80
 click
-wait 5000
+frames 500
 mark play-later

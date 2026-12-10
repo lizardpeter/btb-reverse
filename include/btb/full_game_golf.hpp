@@ -1,20 +1,19 @@
 #pragma once
 
 #include "btb/full_game_runtime.hpp"
-#include "btb/golf_activity.hpp"
+#include "btb/golf_retail.hpp"
+#include "btb/retail_crt_random.hpp"
 
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 
 namespace btb::full_game {
 
-// Wires retail Golf states 0x36 / 0x37 to the common 68-state game root.
-// The file path points to the installed Data/SubGameGolf/golfdata.txt,
-// not a recreated level. The native input/sprite host owns the adapter
-// that sends aim, shoot, swing-finished, and voice-finished commands.
+// Golf, retail states 0x36 / 0x37: InitializeGolfActivity (004145F0) and
+// UpdateGolfActivity (00415830). The gameplay is the function-by-function
+// port in golf_retail; this driver supplies its host and the exit.
 class GolfDriver final : public ActivityDriver {
 public:
     GolfDriver(std::filesystem::path golf_data_dir, int difficulty,
@@ -35,40 +34,28 @@ public:
         }
     }
 
-    [[nodiscard]] bool initialize(
-        int player_index, std::string& error) override;
-    [[nodiscard]] ActivityFrameOutput advance(
-        const ActivityFrameInput& input) override;
+    [[nodiscard]] bool initialize(int player_index, std::string& error) override;
+    [[nodiscard]] ActivityFrameOutput advance(const ActivityFrameInput& input) override;
     [[nodiscard]] bool unload(std::string& error) override;
 
-    void queue_control(golf::RoundInput input) noexcept {
-        queued_input_ = input;
-    }
-    [[nodiscard]] const golf::Round* round() const noexcept {
-        return round_.get();
-    }
+    [[nodiscard]] bool loaded() const noexcept { return tables_ != nullptr; }
+    [[nodiscard]] const golf_retail::State& state() const noexcept { return state_; }
+    [[nodiscard]] const golf_retail::Tables* tables() const noexcept { return tables_.get(); }
 
 private:
-    [[nodiscard]] ActivityFrameOutput compose_frame(
-        const golf::RoundFrame& state);
+    [[nodiscard]] retail::OriginalRetailRandom& random_stream() noexcept {
+        return shared_random_?*shared_random_:standalone_random_;
+    }
 
     std::filesystem::path golf_data_dir_{};
     int difficulty_{};
-    int player_index_{-1};
-    std::unique_ptr<golf::Round> round_{};
-    std::optional<golf::RoundInput> queued_input_{};
-    // 0x00415080 state 99 advances 9 inner ticks and 8 outer frames;
-    // source sound manager owns state-5 voice completion.
-    int swing_animation_ticks_{};
-    std::uint32_t flight_counter_{}; // original persistent DAT_0050AF08
     retail::OriginalRetailRandom* shared_random_{};
-    int intro_stage_{};
-    std::array<golf::SpectatorAnimation,2> spectator_animation_{{{0,5,-1},{0,7,-1}}};
-    retail::OriginalRetailRandom fallback_spectator_random_{};
-    int flag_idle_tick_{};
-    int flag_idle_frame_{};
-    std::array<int,3> target_hit_ticks_{};
-    std::array<int,3> target_hit_frames_{};
+    retail::OriginalRetailRandom standalone_random_{};
+    int player_index_{-1};
+    std::unique_ptr<golf_retail::Tables> tables_{};
+    // The retail globals outlive a play (the flight counter 0x0050AF08
+    // in particular is never reset).
+    golf_retail::State state_{};
 };
 
 } // namespace btb::full_game

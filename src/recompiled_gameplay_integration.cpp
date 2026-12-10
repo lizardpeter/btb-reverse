@@ -180,12 +180,13 @@ bool verify_integrated_activity_fixtures() {
 
     game.set_outer_state(game_flow::State::GolfInit);
     if(game.advance({}).kind!=FrameKind::ActivityInitialized ||
-       !golf_live->round()||golf_live->round()->attempts_remaining()!=5)
+       !golf_live->loaded()||golf_live->state().shots!=5)
         return false;
     if(game.advance({}).kind!=FrameKind::ActivityUpdated)return false;
-    auto golf_click=game.advance({.click_pulse=true});
+    // 00415080 starts the power bar on the button-up edge (0x004FBFB4).
+    auto golf_click=game.advance({.pointer_release_pulse=true});
     if(golf_click.kind!=FrameKind::ActivityUpdated ||
-       golf_live->round()->state()!=btb::golf::RoundState::PowerMeter)return false;
+       golf_live->state().phase!=1)return false;
     if(!game.unload_current(error))return false;
 
     game.set_outer_state(game_flow::State::FireworksInit);

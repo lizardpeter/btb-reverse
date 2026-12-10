@@ -221,9 +221,9 @@ data\subgamegolf\wendy.bmp
 
     const auto initialized=root.advance({});
     assert(initialized.kind==FrameKind::ActivityInitialized);
-    assert(golf_handle->round());
-    assert(golf_handle->round()->difficulty()==0); // pregame overrides ctor 1
-    assert(golf_handle->round()->attempts_remaining()==5);
+    assert(golf_handle->loaded());
+    assert(golf_handle->state().difficulty==0); // pregame overrides ctor 1
+    assert(golf_handle->state().shots==5);
     assert(root.globals().dispatcher.current_state==0x37);
 
     const auto running=root.advance({});
@@ -232,35 +232,32 @@ data\subgamegolf\wendy.bmp
     assert(running.effects.draws[0].source_asset==
            "Data\\SubGameGolf\\golfbg.bmp");
 
-    // Exercise the entire original Adventure -> Golf -> Play Again route.
-    // The test only sends ordinary per-frame click/DirectSound observations,
-    // never queue_control() or synthetic swing/feedback completion events.
+    // Exercise the entire original Adventure -> Golf -> Play Again route
+    // with ordinary per-frame input and DirectSound observations only.
+    const auto& g=golf_handle->state();
     for(int shot=0;shot<5;++shot) {
-        auto frame=root.advance({.pointer_x=616,.click_pulse=true});
+        // 00415080 starts the power bar on the button-up edge...
+        auto frame=root.advance({.pointer_x=616,.pointer_release_pulse=true});
         assert(frame.kind==FrameKind::ActivityUpdated);
-        assert(golf_handle->round()->state()==btb::golf::RoundState::PowerMeter);
+        assert(g.phase==1);
         for(int charge=0;charge<12;++charge)
             frame=root.advance({});
+        // ...and locks it on the next press.
         frame=root.advance({.click_pulse=true});
-        assert(golf_handle->round()->state()==btb::golf::RoundState::LaunchSetup);
-        frame=root.advance({});
-        assert(golf_handle->round()->state()==btb::golf::RoundState::SwingAnimationDelay);
-        for(int i=0;i<72;++i)
+        assert(g.phase==2);
+        int guard=0;
+        while(g.phase!=5) {
             frame=root.advance({});
-        assert(golf_handle->round()->state()==btb::golf::RoundState::BallFlight);
-        int motion=0;
-        while(golf_handle->round()->state()==btb::golf::RoundState::BallFlight &&
-              motion++<300)
-            frame=root.advance({});
-        assert(motion<300);
-        frame=root.advance({});
-        assert(golf_handle->round()->state()==btb::golf::RoundState::ScoreAndFeedback);
-        frame=root.advance({}); // source feedback voice queued
-        assert(frame.effects.audio.size()==1);
-        assert(golf_handle->round()->state()==btb::golf::RoundState::ResetNextAttempt);
+            assert(++guard<3000);
+        }
+        frame=root.advance({}); // the shot's voice
+        int voices=0;
+        for(const auto& a:frame.effects.audio)
+            voices+=a.operation==AudioOperation::ManagedSoundId;
+        assert(voices==1);
         frame=root.advance({.managed_sound_playing=true});
         if(shot==4) {
-            assert(golf_handle->round()->finished());
+            assert(g.shots==0);
             for(int i=0;i<2;++i) {
                 frame=root.advance({.managed_sound_playing=true});
                 assert(!frame.effects.save_and_unload && !frame.profile_saved);
@@ -269,14 +266,14 @@ data\subgamegolf\wendy.bmp
         }
         if(shot<4) {
             assert(frame.kind==FrameKind::ActivityUpdated);
-            assert(golf_handle->round());
-            assert(golf_handle->round()->state()==btb::golf::RoundState::Aim);
+            assert(golf_handle->loaded());
+            assert(g.phase==0);
             assert(!frame.profile_saved);
         } else {
             assert(frame.kind==FrameKind::ActivityUpdated);
             assert(frame.effects.save_and_unload);
             assert(frame.profile_saved);
-            assert(!golf_handle->round());
+            assert(!golf_handle->loaded());
             assert(root.globals().dispatcher.current_state==
                    static_cast<int>(State::PlayAgainYesNoSetup));
         }

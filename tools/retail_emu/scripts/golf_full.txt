@@ -1,0 +1,82 @@
+# New player, then a full Golf game from the activity select into play.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 4000
+wait 6000
+mark activity-select
+move 268 62
+wait 500
+click
+wait 2500
+wait 20000
+mark step1
+move 465 291
+wait 500
+click
+wait 2500
+wait 20000
+mark step2
+move 455 407
+wait 500
+click
+# Anchor to the run state so in-game input lands on the same game frame.
+wait_state 55
+frames 150
+move 320 250
+frames 30
+click
+frames 40
+click
+frames 700
+mark shot1
+move 140 250
+frames 30
+click
+frames 70
+click
+frames 700
+mark shot2
+move 470 250
+frames 30
+click
+frames 25
+click
+frames 700
+mark shot3
+move 260 250
+frames 30
+click
+frames 90
+click
+frames 700
+mark shot4
+move 380 250
+frames 30
+click
+frames 55
+click
+frames 700
+mark shot5
+frames 900
+mark end
+wait_state 61
+frames 100
+mark play-again

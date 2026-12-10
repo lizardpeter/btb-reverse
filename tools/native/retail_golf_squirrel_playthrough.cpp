@@ -47,14 +47,17 @@ void play(const fs::path& root,bool golf,int difficulty,bool windowed,unsigned s
     bool try_decoy=difficulty!=0;
     constexpr std::array<int,5> aims{0,34,60,44,88},powers{400,700,850,990,50};
     for(int tick=0;tick<40000;++tick) {
-        input.click_pulse=false;input.elapsed_centiseconds=tick;voices.sample(input);
+        input.click_pulse=false;input.pointer_release_pulse=false;
+        input.elapsed_centiseconds=tick;voices.sample(input);
         if(g) {
-            check(g->round()!=nullptr,"Golf unloaded early");
-            const auto& round=*g->round();const auto f=round.snapshot();
-            if(!round.finished()&&f.state==btb::golf::RoundState::Aim){
+            check(g->loaded(),"Golf unloaded early");
+            const auto& f=g->state();
+            // 00415080: the button-up edge starts the power bar, the next
+            // press locks it.
+            if(0<f.shots&&f.phase==0){
                 check(accepted<5,"unexpected sixth shot");
-                input.pointer_x=(88-aims[accepted])*7;input.click_pulse=true;charged=0;
-            }else if(f.state==btb::golf::RoundState::PowerMeter){
+                input.pointer_x=(88-aims[accepted])*7;input.pointer_release_pulse=true;charged=0;
+            }else if(f.phase==1){
                 check(accepted<5,"invalid power meter attempt");
                 if(f.power>=powers[accepted]||charged++>=1100){
                     input.click_pulse=true;++accepted;
@@ -75,9 +78,9 @@ void play(const fs::path& root,bool golf,int difficulty,bool windowed,unsigned s
         step=game.advance(input);
         check(step.kind==fg::FrameKind::ActivityUpdated,"advance failed: "+step.error);
         audit.observe(step.effects);voices.observe(step.effects);
-        if(g&&g->round())score=g->round()->score();
+        if(g&&g->loaded())score=g->state().score;
         if(step.effects.save_and_unload){
-            if(g)check(accepted==5&&g->round()==nullptr,"Golf attempt/unload count mismatch");
+            if(g)check(accepted==5&&!g->loaded(),"Golf attempt/unload count mismatch");
             else check(accepted==3*(difficulty+1)&&rejected==(difficulty==0?0:accepted),"Squirrel selection count mismatch");
             completion(game,step.effects,golf?Slot::Golf:Slot::SquirrelRun,init,profile);
             std::cout<<(golf?"golf":"squirrel")<<" difficulty="<<difficulty

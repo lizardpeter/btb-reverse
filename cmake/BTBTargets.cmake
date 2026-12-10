@@ -1153,6 +1153,7 @@ add_library(btb_recompiled_core STATIC
     ${BTB_ROOT}/src/full_game_resources.cpp
     ${BTB_ROOT}/src/full_game_bobs_band.cpp
     ${BTB_ROOT}/src/full_game_golf.cpp
+    ${BTB_ROOT}/src/golf_retail.cpp
     ${BTB_ROOT}/src/full_game_maze.cpp
     ${BTB_ROOT}/src/maze_retail.cpp
     ${BTB_ROOT}/src/full_game_spud_maze.cpp
