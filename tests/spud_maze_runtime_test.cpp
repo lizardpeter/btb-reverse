@@ -51,15 +51,15 @@ int main() {
     const auto missing = shortest_graph_path(graph, 0, 99);
     assert(!missing.found);
 
-    for (int seed = 1; seed <= 4; ++seed) {
+    for (int seed = 0; seed <= 3; ++seed) {
         const auto easy = select_repair_damage(Difficulty::Easy, seed);
         assert(easy.repairs_remaining == 4);
 
         const auto medium = select_repair_damage(Difficulty::Medium, seed);
-        assert(medium.repairs_remaining == (seed == 4 ? 7 : 6));
+        assert(medium.repairs_remaining == (seed == 0 ? 7 : 6));
 
         const auto hard = select_repair_damage(Difficulty::Hard, seed);
-        assert(hard.repairs_remaining == ((seed == 2 || seed == 3) ? 11 : 10));
+        assert(hard.repairs_remaining == (seed == 1 ? 10 : 11));
     }
 
     assert(activity_outcome(4, 100) == ActivityOutcome::Continue);

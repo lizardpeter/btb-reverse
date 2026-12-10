@@ -51,6 +51,10 @@ struct NativeHostInput {
  bool pointer_held{};
  bool click_pulse{};
  bool release_pulse{};
+ // Which device produced this tick's click: PollDirectInputAndUpdateState
+ // (004084B0) plays click.wav for a mouse press only, never for Space.
+ bool mouse_pressed{};
+ bool space_pressed{};
  std::optional<std::pair<int,int>> press_position{};
  int typed_character{-1};
  struct NameKey {unsigned scan{};int character{-1};};
@@ -73,7 +77,7 @@ struct NativeHostInput {
  std::uint32_t initial_tick{};
  bool clock_started{};
  void press_mouse() noexcept {
-  if(!pointer_held){pointer_held=true;click_pulse=true;press_position.reset();}
+  if(!pointer_held){pointer_held=true;click_pulse=true;mouse_pressed=true;press_position.reset();}
  }
  void press_mouse(int x,int y) noexcept {
   if(!pointer_held){press_mouse();press_position=std::pair{x,y};}
@@ -94,7 +98,7 @@ struct NativeHostInput {
   if(dik<scan_keys.size() && dik!=0)scan_keys[dik]=0x80;
   // Original Golf/manual uses Space as another primary-click pulse.
   // WM_KEYDOWN autorepeat must not generate repeated activations.
-  if(key==0x20&&!repeated){click_pulse=true;release_pulse=true;}
+  if(key==0x20&&!repeated){click_pulse=true;release_pulse=true;space_pressed=true;}
  }
  void key_up(unsigned key) noexcept {
   if(key>=keys.size())return;
@@ -119,6 +123,8 @@ struct NativeHostInput {
   ActivityFrameInput out{};
   out.pointer_x=x;out.pointer_y=y;
   out.keyboard_state=scan_keys;
+  out.keyboard_click_pulse=space_pressed&&!mouse_pressed;
+  space_pressed=mouse_pressed=false;
   out.pointer_button_held=pointer_held;
   out.pointer_release_pulse=release_pulse;release_pulse=false;
   out.menu_release_input=true;

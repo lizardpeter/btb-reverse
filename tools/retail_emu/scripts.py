@@ -8,6 +8,8 @@ btb_headless_game_trace interpret the same text:
     move <x> <y>       put the cursor at (x, y)
     click              press the left button, release it on the next frame
     key <vk>           tap a virtual key (down this frame, up next frame)
+    hold <vk>          press a virtual key and keep it down
+    release <vk>       let a held key go
     char <code>        type one character (name entry)
     mark <label>       record a comparison point (the current screen)
 
@@ -81,8 +83,10 @@ class Runner:
                 self.wait_until = None
             elif op == "move":
                 self.target = (int(step[1]), int(step[2]))
+                x, y = emu.read_u32(CURSOR_X), emu.read_u32(CURSOR_Y)
+                emu.mouse[0], emu.mouse[1] = self.target[0] - x, self.target[1] - y
                 self.index += 1
-                return  # moving takes effect on this poll
+                return  # moving takes effect on this frame's poll
             elif op == "click":
                 if self.target is not None:
                     return  # wait until the cursor has arrived
@@ -94,6 +98,10 @@ class Runner:
                 dik = VK_TO_DIK[int(step[1], 0)]
                 emu.keyboard[dik] = 0x80
                 self.release.append(("key", dik))
+                self.index += 1
+                return
+            elif op in ("hold", "release"):
+                emu.keyboard[VK_TO_DIK[int(step[1], 0)]] = 0x80 if op == "hold" else 0
                 self.index += 1
                 return
             elif op == "char":

@@ -104,8 +104,9 @@ int main(){
   assert(io.address[0]==0x005144e4U&&io.address[5]==0x005144f8U);
   assert(io.address[15]==0x005141ecU);
   assert(io.repair_count==32&&io.background_count==5);
-  assert(state.repair_seed==1&&io.rand_count>0);
-  assert(state.repairs_remaining==(difficulty==0?4:difficulty==1?6:10));
+  // First rand() is 0: seed 0 (rand()&3, no +1).
+  assert(state.repair_seed==0&&io.rand_count>0);
+  assert(state.repairs_remaining==(difficulty==0?4:difficulty==1?7:11));
   assert(state.player_count==state.repairs_remaining);
   assert(state.target_count==50+difficulty*10);
   const int groups[3][5]={{1,2,1,1,1},{2,3,2,2,1},{4,4,4,4,4}};

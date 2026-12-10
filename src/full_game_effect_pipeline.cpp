@@ -26,6 +26,16 @@ bool GameEffectPipeline::reap_before_game(ManagedSoundObservation& observed,
     return stopped_playing;
 }
 
+void GameEffectPipeline::begin_game_audio(const ManagedSoundObservation& observed) {
+    immediate_.emplace();
+    immediate_observed_ = observed;
+}
+
+void GameEffectPipeline::emit_now(const Audio& request) {
+    if (!immediate_) begin_game_audio({});
+    audio_.plan_into(*immediate_, immediate_observed_, request);
+}
+
 PreparedGameFrame GameEffectPipeline::prepare(
     GameFrame frame,
     ManagedSoundObservation observed,
@@ -49,9 +59,23 @@ PreparedGameFrame GameEffectPipeline::prepare(
         }
     }
 
+    AudioFramePlan immediate;
+    if (immediate_) {
+        immediate = std::move(*std::exchange(immediate_, std::nullopt));
+        observed = immediate_observed_;
+    }
     auto requested = audio_.plan(frame.effects.audio, observed);
     AudioFramePlan combined;
     combined.operations = std::move(reaped.operations);
+    combined.operations.insert(
+        combined.operations.end(),
+        std::make_move_iterator(immediate.operations.begin()),
+        std::make_move_iterator(immediate.operations.end()));
+    requested.managed_results.insert(requested.managed_results.begin(),
+        immediate.managed_results.begin(), immediate.managed_results.end());
+    requested.missing_catalog_sound_ids.insert(requested.missing_catalog_sound_ids.begin(),
+        immediate.missing_catalog_sound_ids.begin(), immediate.missing_catalog_sound_ids.end());
+    requested.invalid_requests += immediate.invalid_requests;
     combined.operations.insert(
         combined.operations.end(),
         std::make_move_iterator(requested.operations.begin()),

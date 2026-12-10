@@ -92,12 +92,12 @@ struct GraphPath {
     std::int32_t start_node,
     std::int32_t target_node);
 
-// Retail computes phase_seed as rand()%4 + 1, then walks all 32 repair spots
-// in screen order. It marks a section broken when counter % divisor == 0 and
-// increments counter after each spot.
+// 004207E0 (00420B99): counter = rand() & 3 (0..3), then for all 32 repair
+// spots in screen order a spot is damaged when counter % {8,5,3} == 0;
+// counter increments after each spot.
 [[nodiscard]] RepairSelection select_repair_damage(
     Difficulty difficulty,
-    std::int32_t phase_seed_1_to_4);
+    std::int32_t phase_seed);
 
 enum class ActivityOutcome : std::int32_t {
     Continue,

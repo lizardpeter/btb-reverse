@@ -119,6 +119,9 @@ public:
     [[nodiscard]] AudioFramePlan plan(
         const std::vector<Audio>& requests,
         ManagedSoundObservation observed);
+    // One request against a running observation (what plan() does per item).
+    void plan_into(AudioFramePlan& frame, ManagedSoundObservation& observed,
+                   const Audio& request);
 
     // Original 0x00401000 PlayHelpVoice: optional StopAllManagedSounds,
     // then PlayManagedSoundById(sound_id, priority 50, arbitration class 2).

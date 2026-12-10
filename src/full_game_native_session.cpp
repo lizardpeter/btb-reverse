@@ -112,10 +112,10 @@ NativeSessionFrame NativeGameSession::tick(
     for(std::size_t i=0;i<input.squirrel_lofty_voice_playing->size();++i)
         (*input.squirrel_lofty_voice_playing)[i]=sound::is_sound_id_playing(
             effects_.audio().manager(),633+static_cast<int>(i),physical.managed.playing);
-    input.spud_random_voice_playing.emplace();
-    for(std::size_t i=0;i<input.spud_random_voice_playing->size();++i)
-        (*input.spud_random_voice_playing)[i]=sound::is_sound_id_playing(
-            effects_.audio().manager(),0x2D2+static_cast<int>(i),physical.managed.playing);
+    input.spud_voice_playing.emplace();
+    for(std::size_t i=0;i<input.spud_voice_playing->size();++i)
+        (*input.spud_voice_playing)[i]=sound::is_sound_id_playing(
+            effects_.audio().manager(),0x2D0+static_cast<int>(i),physical.managed.playing);
     if(global_movie_paused_)physical.global_movie_finished=false;
     input.original_global_movie_finished = physical.global_movie_finished;
     input.original_global_movie_skip_pulse =
@@ -163,9 +163,19 @@ NativeSessionFrame NativeGameSession::tick(
     const bool replay_underlay=replay_screen&&root_.globals().menu.replay_active_latch;
     if(entry_state==S::SpudSkateInit)skate_snapshot_valid_=false;
 
-    const bool play_ui_click=primary_input_pulse&&root_.input_processing_gate()&&
+    const bool play_ui_click=primary_input_pulse&&!input.keyboard_click_pulse&&
+                             root_.input_processing_gate()&&
                              !physical.ui_click_playing;
+    struct ImmediateSink final : ImmediateAudio {
+        explicit ImmediateSink(GameEffectPipeline& p) : pipeline(p) {}
+        void emit(const Audio& request) override { pipeline.emit_now(request); }
+        GameEffectPipeline& pipeline;
+    } immediate_sink{effects_};
+    effects_.set_original_random(input.original_random);
+    effects_.begin_game_audio(physical.managed);
+    input.immediate_audio = &immediate_sink;
     auto game = root_.advance(input);
+    input.immediate_audio = nullptr;
     frame.prepared.game = game;
 
     if (game.kind == FrameKind::FrontEndFailed ||

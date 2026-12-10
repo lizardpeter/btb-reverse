@@ -55,3 +55,34 @@ wait 800
 click
 wait 5000
 mark play-later
+# Walk the maze with the arrow keys (0x25 left, 0x26 up, 0x27 right, 0x28 down).
+hold 0x27
+wait 3000
+release 0x27
+mark walk-right
+hold 0x26
+wait 2500
+release 0x26
+mark walk-up
+hold 0x27
+wait 6000
+release 0x27
+mark walk-right2
+hold 0x28
+wait 2500
+release 0x28
+key 0x20
+wait 4000
+mark walk-down
+hold 0x27
+wait 8000
+release 0x27
+mark far-right
+hold 0x25
+wait 9000
+release 0x25
+hold 0x26
+wait 3000
+release 0x26
+mark back-left
+wait 5000

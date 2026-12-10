@@ -199,6 +199,16 @@ inline constexpr std::array<int,5> kProfileGateSoundIds{{
 
 enum class CapturedUnderlay { Help, GlobalMovie, Modal };
 
+// The retail game calls PlayManagedSoundById/StopAllManagedSounds in the
+// middle of its frame logic, and CSound_GetFreeBuffer's rand() draws land
+// between the game's own draws. Drivers that interleave rand() with voices
+// submit those calls here as they happen; the host plans them at once.
+class ImmediateAudio {
+public:
+    virtual ~ImmediateAudio() = default;
+    virtual void emit(const Audio& request) = 0;
+};
+
 struct ActivityFrameInput {
     int pointer_x{};
     int pointer_y{};
@@ -252,8 +262,11 @@ struct ActivityFrameInput {
     // Original Squirrel Lofty speech IDs 633..638. Absent only for
     // source-only fixtures; production fills this from DirectSound.
     std::optional<std::array<bool,6>> squirrel_lofty_voice_playing{};
-    // Spud Maze's random Spud voices 0x2D2..0x2D5 (IsSoundIdPlaying).
-    std::optional<std::array<bool,4>> spud_random_voice_playing{};
+    ImmediateAudio* immediate_audio{};
+    // This tick's click pulse came from Space, not the mouse button.
+    bool keyboard_click_pulse{};
+    // Spud Maze's IsSoundIdPlaying queries: 0x2D0..0x2D5.
+    std::optional<std::array<bool,6>> spud_voice_playing{};
     // Original DAT_0044DE0C; supplied by the physical Win32 host.
     // Source fixtures default to the fullscreen branch.
     bool original_windowed_display{};
@@ -348,6 +361,9 @@ public:
     virtual void configure_menu_state(const RetailMenuState&) noexcept {}
     // Some original initializers branch on the live DAT_0044DE0C value.
     virtual void configure_display_mode(bool) noexcept {}
+    // The frame input current when the original initializer runs (its
+    // GetSystemTime and cursor reads).
+    virtual void observe_init_input(const ActivityFrameInput&) noexcept {}
     [[nodiscard]] virtual bool initialize(
         int player_index, std::string& error) = 0;
     [[nodiscard]] virtual ActivityFrameOutput advance(

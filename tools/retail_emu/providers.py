@@ -7,6 +7,7 @@ host code on behalf of the game beyond what the import itself promises.
 """
 from __future__ import annotations
 
+import datetime
 import struct
 import time
 
@@ -282,11 +283,20 @@ class Providers:
 
     @stdcall(1)
     def kernel32__GetSystemTime(self, emu, argp):
-        self._systemtime(emu, emu.arg(argp, 0))
+        # UTC wall clock that advances with the virtual clock (Spud Maze's
+        # countdown subtracts SystemTimeToFileTime values). GetLocalTime stays
+        # fixed so time()/srand at startup is unchanged.
+        t = datetime.datetime(2002, 8, 6, 12, 0, 0) + datetime.timedelta(milliseconds=emu.clock_ms)
+        emu.uc.mem_write(emu.arg(argp, 0), struct.pack(
+            "<8H", t.year, t.month, (t.weekday() + 1) % 7, t.day, t.hour, t.minute, t.second,
+            t.microsecond // 1000))
 
     @stdcall(2)
     def kernel32__SystemTimeToFileTime(self, emu, argp):
-        emu.uc.mem_write(emu.arg(argp, 1), struct.pack("<Q", 126_734_000_000_000_000))
+        y, mo, _dow, d, h, mi, sec, ms = struct.unpack("<8H", bytes(emu.uc.mem_read(emu.arg(argp, 0), 16)))
+        t = datetime.datetime(y, mo, d, h, mi, sec, ms * 1000)
+        ticks = (t - datetime.datetime(1601, 1, 1)) // datetime.timedelta(microseconds=1) * 10
+        emu.uc.mem_write(emu.arg(argp, 1), struct.pack("<Q", ticks))
         return 1
 
     @stdcall(1)

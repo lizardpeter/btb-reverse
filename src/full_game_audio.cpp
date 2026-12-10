@@ -146,111 +146,113 @@ AudioFramePlan AudioEffectPlanner::plan_help_voice(
 AudioFramePlan AudioEffectPlanner::plan(
     const std::vector<Audio>& requests,
     ManagedSoundObservation observed) {
-
     AudioFramePlan frame;
-    for (const auto& request : requests) {
-        switch (request.operation) {
-        case AudioOperation::StartBackingTrack:
-            if (request.source_asset.empty()) {
-                ++frame.invalid_requests;
-                break;
-            }
-            frame.operations.push_back({
-                SoundEffectKind::StartBackingWav, -1, -1,
-                request.source_asset, request.play_once
-            });
-            break;
-
-        case AudioOperation::StopBackingTrack:
-            frame.operations.push_back({
-                SoundEffectKind::StopBackingWav
-            });
-            break;
-
-        case AudioOperation::PlaySampleFile:
-            if (request.source_asset.empty()) {
-                ++frame.invalid_requests;
-                break;
-            }
-            frame.operations.push_back({
-                SoundEffectKind::PlayDirectSample, -1, -1,
-                request.source_asset
-            });
-            break;
-
-        case AudioOperation::EnsureActivityLoop:
-            if (request.source_asset.empty()) {
-                ++frame.invalid_requests;
-                break;
-            }
-            frame.operations.push_back({
-                SoundEffectKind::EnsureActivityLoopWav,-1,-1,request.source_asset
-            });
-            break;
-        case AudioOperation::StopActivityLoop:
-            frame.operations.push_back({SoundEffectKind::StopActivityLoopWav});
-            break;
-        case AudioOperation::StopManagedSounds:
-            // Exact 0x00402C90: walk sound_id_by_slot[80], ask
-            // IsSoundIdPlaying(sound_id) through the reverse ID->slot map,
-            // and stop only voices which the actual DirectSound observation
-            // says are playing. A cached stopped sound is NOT stopped again.
-            for (std::size_t i = 0; i < sound::kManagedSlotCount; ++i) {
-                const int id = manager_.sound_id_by_slot[i];
-                if (!sound::is_sound_id_playing(
-                        manager_, id, observed.playing)) {
-                    continue;
-                }
-                const auto mapped_index =
-                    static_cast<std::size_t>(manager_.mapped_slot(id));
-                static_cast<void>(sound::stop_slot_metadata(manager_, i));
-                observed.playing[mapped_index] = false;
-                frame.operations.push_back({
-                    SoundEffectKind::StopRewindManagedSlot,
-                    static_cast<int>(i)
-                });
-            }
-            break;
-
-        case AudioOperation::StartLoadingSting:
-            frame.operations.push_back({SoundEffectKind::LoopLoadingSting, -1, -1,
-                                        "Data/sound/sting_1_out.wav"});
-            break;
-        case AudioOperation::StopLoadingSting:
-            frame.operations.push_back({SoundEffectKind::StopLoadingSting});
-            break;
-
-        case AudioOperation::RetailProfileIntroduction: {
-            // 0042A572: PlayManagedSoundById(0x12E,0x5A,1) every frame; the
-            // enable byte +0x7FA is cleared right after, so it plays once.
-            play_managed(frame, observed, 0x12E, 0x5A, 1, false);
-            manager_.sound_enabled[0x12E] = 0;
-            mark_interruptible_by_id(0x12E);
-            // 0042A59E: +0x7FB (ID 0x12F) gates the single follow-up, chosen
-            // once 0x12E is no longer playing (after this frame's request).
-            if (manager_.sound_enabled[0x12F] != 0 &&
-                !sound::is_sound_id_playing(manager_, 0x12E, observed.playing)) {
-                const int named = request.named_profiles;
-                const int follow = named == 0 ? 0x12F : named < 5 ? 0x130 : named == 5 ? 0x134 : -1;
-                if (follow >= 0) {
-                    play_managed(frame, observed, follow, 0x5A, 1, false);
-                    mark_interruptible_by_id(follow);
-                }
-                manager_.sound_enabled[0x12F] = 0;
-                manager_.sound_enabled[0x130] = 0;
-                manager_.sound_enabled[0x134] = 0;
-            }
-            break;
-        }
-
-        case AudioOperation::ManagedSoundId:
-            if (!play_managed(frame, observed, request.sound_id, request.priority,
-                              request.arbitration_class, request.input_interruptible))
-                continue;
-            break;
-        }
-    }
+    for (const auto& request : requests) plan_into(frame, observed, request);
     return frame;
+}
+
+void AudioEffectPlanner::plan_into(AudioFramePlan& frame,
+                                   ManagedSoundObservation& observed,
+                                   const Audio& request) {
+    switch (request.operation) {
+    case AudioOperation::StartBackingTrack:
+        if (request.source_asset.empty()) {
+            ++frame.invalid_requests;
+            break;
+        }
+        frame.operations.push_back({
+            SoundEffectKind::StartBackingWav, -1, -1,
+            request.source_asset, request.play_once
+        });
+        break;
+
+    case AudioOperation::StopBackingTrack:
+        frame.operations.push_back({
+            SoundEffectKind::StopBackingWav
+        });
+        break;
+
+    case AudioOperation::PlaySampleFile:
+        if (request.source_asset.empty()) {
+            ++frame.invalid_requests;
+            break;
+        }
+        frame.operations.push_back({
+            SoundEffectKind::PlayDirectSample, -1, -1,
+            request.source_asset
+        });
+        break;
+
+    case AudioOperation::EnsureActivityLoop:
+        if (request.source_asset.empty()) {
+            ++frame.invalid_requests;
+            break;
+        }
+        frame.operations.push_back({
+            SoundEffectKind::EnsureActivityLoopWav,-1,-1,request.source_asset
+        });
+        break;
+    case AudioOperation::StopActivityLoop:
+        frame.operations.push_back({SoundEffectKind::StopActivityLoopWav});
+        break;
+    case AudioOperation::StopManagedSounds:
+        // Exact 0x00402C90: walk sound_id_by_slot[80], ask
+        // IsSoundIdPlaying(sound_id) through the reverse ID->slot map,
+        // and stop only voices which the actual DirectSound observation
+        // says are playing. A cached stopped sound is NOT stopped again.
+        for (std::size_t i = 0; i < sound::kManagedSlotCount; ++i) {
+            const int id = manager_.sound_id_by_slot[i];
+            if (!sound::is_sound_id_playing(
+                    manager_, id, observed.playing)) {
+                continue;
+            }
+            const auto mapped_index =
+                static_cast<std::size_t>(manager_.mapped_slot(id));
+            static_cast<void>(sound::stop_slot_metadata(manager_, i));
+            observed.playing[mapped_index] = false;
+            frame.operations.push_back({
+                SoundEffectKind::StopRewindManagedSlot,
+                static_cast<int>(i)
+            });
+        }
+        break;
+
+    case AudioOperation::StartLoadingSting:
+        frame.operations.push_back({SoundEffectKind::LoopLoadingSting, -1, -1,
+                                    "Data/sound/sting_1_out.wav"});
+        break;
+    case AudioOperation::StopLoadingSting:
+        frame.operations.push_back({SoundEffectKind::StopLoadingSting});
+        break;
+
+    case AudioOperation::RetailProfileIntroduction: {
+        // 0042A572: PlayManagedSoundById(0x12E,0x5A,1) every frame; the
+        // enable byte +0x7FA is cleared right after, so it plays once.
+        play_managed(frame, observed, 0x12E, 0x5A, 1, false);
+        manager_.sound_enabled[0x12E] = 0;
+        mark_interruptible_by_id(0x12E);
+        // 0042A59E: +0x7FB (ID 0x12F) gates the single follow-up, chosen
+        // once 0x12E is no longer playing (after this frame's request).
+        if (manager_.sound_enabled[0x12F] != 0 &&
+            !sound::is_sound_id_playing(manager_, 0x12E, observed.playing)) {
+            const int named = request.named_profiles;
+            const int follow = named == 0 ? 0x12F : named < 5 ? 0x130 : named == 5 ? 0x134 : -1;
+            if (follow >= 0) {
+                play_managed(frame, observed, follow, 0x5A, 1, false);
+                mark_interruptible_by_id(follow);
+            }
+            manager_.sound_enabled[0x12F] = 0;
+            manager_.sound_enabled[0x130] = 0;
+            manager_.sound_enabled[0x134] = 0;
+        }
+        break;
+    }
+
+    case AudioOperation::ManagedSoundId:
+        static_cast<void>(play_managed(frame, observed, request.sound_id, request.priority,
+                                       request.arbitration_class, request.input_interruptible));
+        break;
+    }
 }
 
 void AudioEffectPlanner::mark_interruptible_by_id(std::int32_t sound_id) noexcept {

@@ -366,6 +366,12 @@ struct Runner {
                 }
                 ++index;
                 return;
+            } else if (op == "hold" || op == "release") {
+                const unsigned vk = static_cast<unsigned>(std::stoul(s[1], nullptr, 0));
+                if (op == "hold") input.key_down(vk, false, dik_for_vk(vk));
+                else input.key_up(vk);
+                ++index;
+                return;
             } else if (op == "mark") {
                 if (!first_mark) marks << ",";
                 first_mark = false;
@@ -565,6 +571,12 @@ int main(int argc, char** argv) {
             states << (last_state < 0 ? "" : ",") << "[" << f << "," << clock.ms << "," << state << "]";
             last_state = state;
         }
+        // Retail polls DirectInput at the END of RunActiveGameFrame, so
+        // input the emulated script gives during frame N reaches the game
+        // in frame N+1. Sample what the previous step gave, then run this
+        // frame's step for the next sample.
+        auto sample = input.sample(px, py, clock.ms, game.accepts_native_name_input());
+        const auto click = fg::consume_native_click(input.click_pulse);
         script.name_entry = game.accepts_native_name_input();
         script.step(input, px, py, state, clock.ms, f);
         if (!script.error.empty()) {
@@ -575,12 +587,10 @@ int main(int argc, char** argv) {
             if (!finished_at) finished_at = clock.ms;
             else if (clock.ms - *finished_at >= tail_ms) break;
         }
-        auto sample = input.sample(px, py, clock.ms, game.accepts_native_name_input());
         sample.pointer_position_valid = true;
         sample.native_cursor_enabled = true;
         sample.original_windowed_display = false;  // 0x44DE0C: retail starts fullscreen, as in the emulator
         sample.original_random = &random;
-        const auto click = fg::consume_native_click(input.click_pulse);
         sample.click_pulse = click.activity_click;
         const auto frame = session.tick(sample, click.primary_input_click, false, false);
         if (random.state() != last_rand) {

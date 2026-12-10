@@ -1155,7 +1155,7 @@ add_library(btb_recompiled_core STATIC
     ${BTB_ROOT}/src/full_game_golf.cpp
     ${BTB_ROOT}/src/full_game_maze.cpp
     ${BTB_ROOT}/src/full_game_spud_maze.cpp
-    ${BTB_ROOT}/src/spud_maze_pilchard_native.cpp
+    ${BTB_ROOT}/src/spud_maze_retail.cpp
     ${BTB_ROOT}/src/full_game_squirrel.cpp
     ${BTB_ROOT}/src/full_game_spud_skate.cpp
     ${BTB_ROOT}/src/full_game_dino.cpp
@@ -1343,16 +1343,6 @@ btb_require_cpp26(btb_maze_package_pickup_source_tests PRIVATE)
 add_test(NAME maze_package_pickup_source
     COMMAND btb_maze_package_pickup_source_tests)
 
-# Real native source Spud Maze initialization, five-screen graph, repair
-# population, bitmap presentation, countdown and no-fake-win teardown.
-# Source-backed Pilchard collision/hammer bridge linked to native game.
-add_executable(btb_spud_maze_pilchard_native_tests
-    ${BTB_ROOT}/tests/spud_maze_pilchard_native_test.cpp)
-target_link_libraries(btb_spud_maze_pilchard_native_tests PRIVATE
-    btb_recompiled_core)
-btb_require_cpp26(btb_spud_maze_pilchard_native_tests PRIVATE)
-add_test(NAME spud_maze_pilchard_native
-    COMMAND btb_spud_maze_pilchard_native_tests)
 
 # Rebased Squirrel gameplay and progression CI after Pilchard.
 # Native retail Pets Corner initializer, Farmer Pickles navigation and

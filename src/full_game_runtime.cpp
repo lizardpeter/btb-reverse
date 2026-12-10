@@ -1378,6 +1378,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         if (initialized_activity_ != activity->id) {
             drivers_[index]->configure_menu_state(globals_.menu);
             drivers_[index]->configure_display_mode(effective_input.original_windowed_display);
+            drivers_[index]->observe_init_input(effective_input);
         }
         if (initialized_activity_ != activity->id &&
             !drivers_[index]->initialize(*globals_.active_profile,

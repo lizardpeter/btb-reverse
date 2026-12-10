@@ -50,6 +50,13 @@ public:
     bool reap_before_game(ManagedSoundObservation& observed,
                           bool primary_input_pulse, bool secondary_input_pulse);
 
+    // Requests submitted during the game update (ActivityFrameInput::
+    // immediate_audio) are planned as they arrive, from `observed` (the
+    // post-reap observation); prepare() puts them after the reap and before
+    // the frame's ordinary requests, which continue from the same state.
+    void begin_game_audio(const ManagedSoundObservation& observed);
+    void emit_now(const Audio& request);
+
     [[nodiscard]] const AudioEffectPlanner& audio() const noexcept {
         return audio_;
     }
@@ -65,6 +72,8 @@ private:
     OriginalAssetResolver resolver_;
     AudioEffectPlanner audio_{};
     std::optional<AudioFramePlan> reaped_before_game_{};
+    std::optional<AudioFramePlan> immediate_{};
+    ManagedSoundObservation immediate_observed_{};
 };
 
 } // namespace btb::full_game
