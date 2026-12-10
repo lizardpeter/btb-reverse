@@ -48,6 +48,10 @@ public:
 
 private:
     [[nodiscard]] ActivityFrameOutput draw(const spud_maze::SlideFrame* slide=nullptr) const;
+    // MaybePlayRandomSpudVoice (00422760), called by DrawAndUpdateSpudMazeScene.
+    void maybe_play_random_spud_voice(const ActivityFrameInput& input,ActivityFrameOutput& out);
+    // RunActiveGameFrame's 0x51C30C block (00424071), after the Pilchard update.
+    void append_startup_audio(ActivityFrameOutput& out);
     spud_maze::SlideState slide_{};
     spud_maze::BentleyState bentley_{};
     void append_repairs(ActivityFrameOutput&,int screen,int offset) const;

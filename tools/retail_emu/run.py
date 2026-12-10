@@ -35,6 +35,7 @@ def main():
     p.add_argument("--tail-ms", type=int, default=2000, help="keep running after the script ends")
     p.add_argument("--verbose", action="store_true")
     p.add_argument("--seconds", type=float, default=600)
+    p.add_argument("--watch", default="", help="comma-separated u32 globals (hex) logged when they change")
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     emu = btb_emu.Emulator(a.root, verbose=a.verbose)
@@ -44,8 +45,15 @@ def main():
         script = scripts.Runner(scripts.parse(Path(a.script).read_text()))
     shots = {}
     finished_at = [None]
+    watch = [int(x, 16) for x in a.watch.split(",") if x]
+    watched, last = [], {}
 
     def on_frame(e, frame):
+        for addr in watch:
+            value = e.read_u32(addr)
+            if last.get(addr) != value:
+                last[addr] = value
+                watched.append([frame, f"{addr:08X}", value])
         script(e, frame)
         if getattr(script, "done", False):
             if finished_at[0] is None:
@@ -77,6 +85,7 @@ def main():
         "states": trace.states,
         "clock": trace.clock,
         "rand": trace.rand,
+        "watch": watched,
         "marks": [[label, frame, ms] for label, frame, ms, _ in trace.marks],
         "script_done": getattr(script, "done", None),
     }

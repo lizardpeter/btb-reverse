@@ -60,7 +60,22 @@ int main() {
         assert(game.select_profile(0));
         btb::retail::OriginalRetailRandom rng{7};
         btb::retail::OriginalRetailRandom reference{7};
-        static_cast<void>(reference.next_rand());
+        static_cast<void>(reference.next_rand());  // repair phase seed
+        // 004207E0's Maze route-table picks: per group, distinct rand()&3.
+        constexpr int groups[3][3]{{2,2,0},{3,3,2},{4,4,4}};
+        for(const int count:groups[difficulty]) {
+            int picked[4]{};
+            for(int i=0;i<count;++i) {
+                int value;
+                bool repeat;
+                do {
+                    value=reference.next_rand()&3;
+                    repeat=false;
+                    for(int j=0;j<i;++j)repeat|=picked[j]==value;
+                } while(repeat);
+                picked[i]=value;
+            }
+        }
         auto driver=std::make_unique<fg::SpudMazeDriver>(root,difficulty,&rng);
         auto* live=driver.get();
         game.install(fg::ActivityId::SpudMaze,std::move(driver));

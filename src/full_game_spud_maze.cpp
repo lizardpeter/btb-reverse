@@ -3,6 +3,7 @@
 #include "btb/maze_runtime.hpp"
 #include "btb/original_asset_resolver.hpp"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -184,6 +185,23 @@ bool SpudMazeDriver::initialize(int player,std::string& error) {
         auto damaged=spud_maze::select_repair_damage(
             static_cast<spud_maze::Difficulty>(difficulty_),
             random_stream().next_rand()%4+1);
+        // 004207E0 then fills the Maze activity's route tables
+        // (0x510A18..0x510AF4) with distinct rand()&3 picks per group.
+        // Spud Maze never reads them, but every draw (rejections included)
+        // advances the shared CRT stream exactly as retail does.
+        {
+            static constexpr std::array<std::array<int,3>,3> groups{{
+                {{2,2,0}},{{3,3,2}},{{4,4,4}}}};
+            for(const int count:groups[static_cast<std::size_t>(difficulty_)]) {
+                std::array<int,4> picked{};
+                for(int i=0;i<count;++i) {
+                    int value;
+                    do value=random_stream().next_rand()&3;
+                    while(std::find(picked.begin(),picked.begin()+i,value)!=picked.begin()+i);
+                    picked[static_cast<std::size_t>(i)]=value;
+                }
+            }
+        }
         original_motion4::Player actor{};
         actor.screen=0;
         actor.node=2;
@@ -355,16 +373,33 @@ ActivityFrameOutput SpudMazeDriver::draw(const spud_maze::SlideFrame* slide) con
     return out;
 }
 
+void SpudMazeDriver::maybe_play_random_spud_voice(
+    const ActivityFrameInput& input,ActivityFrameOutput& out) {
+    // 00422760: only before Mr Bentley's closing sequence sets 0x514528.
+    if(exit_phase_!=0)return;
+    if(random_stream().next_rand()%3000!=0)return;
+    if(input.spud_random_voice_playing) {
+        for(const bool playing:*input.spud_random_voice_playing)if(playing)return;
+    } else if(input.managed_sound_playing) {
+        return;  // source fixtures without per-ID observations
+    }
+    // The repeat guard compares with 0x514540, which nothing writes (0).
+    const int id=0x2D2+(random_stream().next_rand()&3);
+    out.audio.push_back({AudioOperation::ManagedSoundId,{},id,0x32,1});
+}
+
+void SpudMazeDriver::append_startup_audio(ActivityFrameOutput& out) {
+    if(first_audio_)return;
+    out.audio.push_back({AudioOperation::StartBackingTrack,"Data/music/Skateboardfix.wav"});
+    out.audio.push_back({AudioOperation::ManagedSoundId,{},
+        spud_maze::kStartupVoiceSoundId,50,1,true});
+    first_audio_=true;
+}
+
 ActivityFrameOutput SpudMazeDriver::advance(
     const ActivityFrameInput& input) {
     ActivityFrameOutput out=draw();
     if(!data_||out.fatal_error)return out;
-    if(!first_audio_) {
-        out.audio.push_back({AudioOperation::StartBackingTrack,"Data/music/Skateboardfix.wav"});
-        out.audio.push_back({AudioOperation::ManagedSoundId,{},
-            spud_maze::kStartupVoiceSoundId,50,1,true});
-        first_audio_=true;
-    }
     if(timer_origin_<0)timer_origin_=input.elapsed_centiseconds;
     const int elapsed=std::max(0,
         input.elapsed_centiseconds-timer_origin_);
@@ -471,6 +506,9 @@ ActivityFrameOutput SpudMazeDriver::advance(
                 bob_.animation=9;
             }
         }
+        // DrawAndUpdateSpudMazeScene runs unless Bob just entered a
+        // screen transition (00423F40 jumps straight to the Pilchard).
+        if(!portal_captured)maybe_play_random_spud_voice(input,out);
         // Retail 0x00423F40 calls the Pilchard source phase machine
         // after updating Bob and drawing the active scene. Maintain a
         // single live collision state for hammer possession/cooldown.
@@ -500,6 +538,7 @@ ActivityFrameOutput SpudMazeDriver::advance(
         out.fatal_error=std::string("Spud Maze source Bob/Pilchard: ")+e.what();
         return out;
     }
+    append_startup_audio(out);
     if(portal_captured)return out;
     auto frame=draw(slide_frame?&*slide_frame:nullptr);
     if(!repair_ended_this_frame && repair_cycles_remaining_==0 && !bob_.hazard_lock) {
