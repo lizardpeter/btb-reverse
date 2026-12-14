@@ -20,6 +20,11 @@
 namespace btb::full_game {
 namespace {
 
+FrameScene::Slot scene_slot(CapturedUnderlay kind) noexcept {
+    return kind==CapturedUnderlay::Help?FrameScene::Slot::Help:
+        kind==CapturedUnderlay::Modal?FrameScene::Slot::Modal:FrameScene::Slot::GlobalMovie;
+}
+
 std::string hresult_description(const char* op,HRESULT hr) {
     return std::string(op)+" failed (HRESULT "+
            std::to_string(static_cast<std::uint32_t>(hr))+")";
@@ -137,15 +142,15 @@ void Win32OriginalDirectDraw::release_cached_bitmaps() noexcept {
         (void)registry_->unregister_surface_reference(&entry.surface);
         release_surface(entry.surface);
     }
-    images_.clear();packed_bitmaps_.clear();packed_bitmap_bytes_=0;packed_bitmap_clock_=0;
+    images_.clear();
+    if(scene_)scene_->release_bitmaps();
 }
 
 void Win32OriginalDirectDraw::shutdown() noexcept {
-    release_cached_bitmaps();packed_scene_.reset();
+    release_cached_bitmaps();scene_=nullptr;frame_output_=nullptr;
     replay_underlay_.clear();help_underlay_.clear();
     global_underlay_.clear();modal_underlay_.clear();composed_frame_.clear();
     pending_cursorless_frame_.clear();presented_cursorless_frame_.clear();cursor_pending_=false;late_default_cursor_.reset();
-    bitmap_frame_valid_=false;bitmap_frame_.clear();opaque_video_.clear();reset_layers();
     if(extra_back_reference_ && backbuffer_)backbuffer_->Release();
     extra_back_reference_=false;
     release_surface(backbuffer_);
@@ -193,10 +198,11 @@ bool Win32OriginalDirectDraw::initialize(
 #endif
 }
 
-bool Win32OriginalDirectDraw::initialize_packed(HWND hwnd,std::string& error){
-    if(!hwnd||!IsWindow(hwnd)){error="packed composition requires live window";return false;}
-    shutdown();hwnd_=hwnd;mode_=display::DisplayMode::Windowed;
-    if(!packed_scene_.initialize()){error="packed scene allocation failed";return false;}
+bool Win32OriginalDirectDraw::initialize_packed(HWND hwnd,Win32FrameOutput& output,std::string& error){
+    if(!hwnd||!IsWindow(hwnd)){error="enhanced renderer requires a live window";return false;}
+    shutdown();
+    if(!output.scene()){error="enhanced output has no scene";return false;}
+    hwnd_=hwnd;mode_=display::DisplayMode::Windowed;frame_output_=&output;scene_=output.scene();
     error.clear();return true;
 }
 bool Win32OriginalDirectDraw::recreate(HWND hwnd,display::DisplayMode mode,std::string& error) {
@@ -217,12 +223,12 @@ bool Win32OriginalDirectDraw::recreate(HWND hwnd,display::DisplayMode mode,std::
 
 bool Win32OriginalDirectDraw::restore_last_composed_frame(std::string& error) {
     if(!composed_frame_.valid()){error.clear();return true;}
-    if(packed_mode()){if(!packed_scene_.restore(composed_frame_)){error="packed scene restore failed";return false;}error.clear();return true;}
+    if(packed_mode()){(void)scene_->restore(FrameScene::Slot::Composed);error.clear();return true;}
     return write_surface_pixels(backbuffer_,composed_frame_,0,0,error);
 }
 
 HRESULT Win32OriginalDirectDraw::clear_retail_backbuffer(DWORD color) noexcept {
-    if(packed_mode()){packed_scene_.clear(color);return DD_OK;}
+    if(packed_mode()){std::string ignored;return scene_->clear(color,ignored)?DD_OK:E_FAIL;}
     return original_win32::clear_backbuffer(backbuffer_,color);
 }
 
@@ -249,47 +255,9 @@ bool Win32OriginalDirectDraw::load_bitmap(
     return true;
 }
 
-bool Win32OriginalDirectDraw::blit_packed_bitmap(const ResolvedDraw& requested,std::string& error){
-    if(!requested.source.found()){error="unresolved packed bitmap";return false;}
-    const auto& path=requested.source.absolute_path;
-    auto it=packed_bitmaps_.find(path);
-    if(it==packed_bitmaps_.end()){
-        display::DecodedBitmap decoded;
-        if(!display::decode_bmp_file(path,decoded,error))return false;
-        const auto bytes=decoded.bgra.size();
-        constexpr std::size_t budget=64*1024*1024;
-        if(bytes>budget){error="packed bitmap exceeds cache budget: "+path.string();return false;}
-        // Keep frequently reused retail artwork resident. Clearing the
-        // entire cache at 64 MiB caused reload churn in large activities.
-        while(packed_bitmap_bytes_>budget-bytes && !packed_bitmaps_.empty()) {
-            const auto oldest=std::min_element(packed_bitmaps_.begin(),packed_bitmaps_.end(),
-                [](const auto& a,const auto& b){return a.second.last_used<b.second.last_used;});
-            packed_bitmap_bytes_-=oldest->second.pixels.size();
-            packed_bitmaps_.erase(oldest);
-        }
-        auto use=++packed_bitmap_clock_;
-        if(use==0) {
-            for(auto& [_,entry]:packed_bitmaps_)entry.last_used=0;
-            packed_bitmap_clock_=use=1;
-        }
-        PackedBitmap b{decoded.width,decoded.height,std::move(decoded.bgra),use};
-        packed_bitmap_bytes_+=bytes;
-        it=packed_bitmaps_.emplace(path,std::move(b)).first;
-    } else {
-        auto use=++packed_bitmap_clock_;
-        if(use==0) {
-            for(auto& [_,entry]:packed_bitmaps_)entry.last_used=0;
-            packed_bitmap_clock_=use=1;
-        }
-        it->second.last_used=use;
-    }
-    const auto& b=it->second;
-    if(!packed_scene_.blit(b.pixels,b.width,b.height,requested.original)){error="packed sprite rectangle invalid: "+requested.original.source_asset;return false;}
-    error.clear();return true;
-}
 bool Win32OriginalDirectDraw::blit(
     const ResolvedDraw& requested,std::string& error) {
-    if(packed_mode())return blit_packed_bitmap(requested,error);
+    if(packed_mode())return scene_->draw(requested,error);
 
     if (!requested.source.found()) {
         error="cannot blit an unresolved original bitmap";
@@ -417,39 +385,22 @@ bool Win32OriginalDirectDraw::restore_lost_surfaces(
     return true;
 }
 
-void Win32OriginalDirectDraw::append_layers(const std::vector<ResolvedDraw>& draws){
-    if(!layer_frame_valid_)return;
-    if(draws.size()>8192-layer_frame_.size()){reset_layers();return;}
-    for(const auto& draw:draws)layer_frame_.emplace_back(draw);
-}
-void Win32OriginalDirectDraw::append_pixel_layer(const display::PackedFrameSnapshot& pixels,int x,int y){
-    if(!layer_frame_valid_)return;
-    if(!pixels.valid()||layer_frame_.size()>=8192){reset_layers();return;}
-    // Bound retained movie/underlay snapshots to 32 MiB per frame.
-    std::size_t bytes=pixels.pixels.size();
-    for(const auto& layer:layer_frame_)if(const auto* p=std::get_if<PackedCompositionLayer>(&layer))bytes+=p->pixels->pixels.size();
-    if(bytes>32*1024*1024){reset_layers();return;}
-    layer_frame_.emplace_back(PackedCompositionLayer{std::make_shared<const display::PackedFrameSnapshot>(pixels),x,y});
-    has_pixel_layer_=true;
-}
 bool Win32OriginalDirectDraw::render_additional(
     const std::vector<ResolvedDraw>& stream,std::string& error) {
     if(!initialized()){error="post-movie overlay requires live DirectDraw";return false;}
     for(const auto& draw:stream)if(!blit(draw,error))return false;
-    if(!stream.empty())opaque_video_.clear();
-    if(bitmap_frame_valid_)bitmap_frame_.insert(bitmap_frame_.end(),stream.begin(),stream.end());
-    append_layers(stream);
     error.clear();return true;
 }
 
 bool Win32OriginalDirectDraw::capture_surface(display::PackedFrameSnapshot& target,
     std::string& error,IDirectDrawSurface7* source) {
     if(!initialized()){error="snapshot requires live DirectDraw";return false;}
-    if(packed_mode()&&!source){target=packed_scene_.frame();error.clear();return true;}
+    if(packed_mode()&&!source)return scene_->read(target,error);
     return read_surface_pixels(source?source:backbuffer_,640,480,target,error);
 }
 
 bool Win32OriginalDirectDraw::capture_replay_underlay(std::string& error) {
+    if(packed_mode()){scene_->save(FrameScene::Slot::Replay);error.clear();return true;}
     return capture_surface(replay_underlay_,error);
 }
 display::PackedFrameSnapshot& Win32OriginalDirectDraw::underlay_target(CapturedUnderlay kind) noexcept {
@@ -463,6 +414,13 @@ bool Win32OriginalDirectDraw::capture_presented_underlay(CapturedUnderlay kind,s
     // buffer after a fullscreen flip or the desktop in windowed mode.
     // The retained composed frame is independent of the fullscreen
     // front surface's lockability and remains valid after a device reset.
+    if(packed_mode()){
+        const auto slot=scene_slot(kind);
+        if(scene_->has(FrameScene::Slot::PresentedCursorless))scene_->copy(FrameScene::Slot::PresentedCursorless,slot);
+        else if(scene_->has(FrameScene::Slot::Composed))scene_->copy(FrameScene::Slot::Composed,slot);
+        else scene_->save(slot);
+        error.clear();return true;
+    }
     if(presented_cursorless_frame_.valid()){
         underlay_target(kind)=presented_cursorless_frame_;
         error.clear();return true;
@@ -474,35 +432,25 @@ bool Win32OriginalDirectDraw::capture_presented_underlay(CapturedUnderlay kind,s
     return capture_surface(underlay_target(kind),error);
 }
 bool Win32OriginalDirectDraw::write_native_global_movie(const bink32_recovered::BinkNativeYuVaFrame& frame,std::string& error){
-    if(packed_mode()){
-        if(!frame.width||!frame.height||frame.width>640||frame.height>480){error="invalid native global movie geometry";return false;}
-        auto& p=packed_scene_.frame();
-        bink32_recovered::BinkPackedSurface target{p.pixels,640*4,frame.width,frame.height,4,p.format.red,p.format.green,p.format.blue};
-        if(bink32_recovered::blit_bink_yuva_to_surface(frame,target)!=bink32_recovered::BinkSurfaceResult::ok){error="native global packed conversion failed";return false;}
-    }else if(!copy_native_bink_frame_to_directdraw(backbuffer_,frame,error))return false;
-    note_native_global_movie(frame);error.clear();return true;
-}
-void Win32OriginalDirectDraw::note_native_global_movie(const bink32_recovered::BinkNativeYuVaFrame& frame){
-    opaque_video_.clear();bitmap_frame_valid_=false;bitmap_frame_.clear();reset_layers();
-    if(!frame_output_||!frame_output_->supports_opaque_video()||frame.width!=640||frame.height!=480||
-       frame.planes[0].size()!=640*480||frame.planes[1].size()!=320*240||frame.planes[2].size()!=320*240||
-       frame.planes[3].size()!=640*480||!std::all_of(frame.planes[3].begin(),frame.planes[3].end(),[](auto a){return a==255;}))return;
-    for(std::size_t i=0;i<3;++i)opaque_video_.planes[i]=frame.planes[i];
+    if(packed_mode())return scene_->write_yuva(frame,error);
+    if(!copy_native_bink_frame_to_directdraw(backbuffer_,frame,error))return false;
+    error.clear();return true;
 }
 bool Win32OriginalDirectDraw::draw_transient_cursor(const ResolvedDraw& cursor,std::string& error) {
-    opaque_video_.clear();late_default_cursor_.reset();
-    if(!capture_surface(pending_cursorless_frame_,error))return false;
+    late_default_cursor_.reset();
+    if(packed_mode())scene_->save(FrameScene::Slot::PendingCursorless);
+    else if(!capture_surface(pending_cursorless_frame_,error))return false;
     if(!blit(cursor,error))return false;
-    if(bitmap_frame_valid_)bitmap_frame_.push_back(cursor);
-    if(layer_frame_valid_){if(layer_frame_.size()<8192)layer_frame_.emplace_back(cursor);else reset_layers();}
     const auto& d=cursor.original;
-    if(frame_output_&&frame_output_->supports_late_cursor()&&d.source_asset=="Data/ui/cursor.bmp"&&
+    // The default arrow can be redrawn at present time (late cursor).
+    if(packed_mode()&&d.source_asset=="Data/ui/cursor.bmp"&&
        d.color_keyed&&!d.destination_clip&&d.source_rectangle&&d.source_rectangle->left==0&&
        d.source_rectangle->top==0&&d.source_rectangle->right==19&&d.source_rectangle->bottom==19)
         late_default_cursor_=cursor;
     cursor_pending_=true;return true;
 }
 bool Win32OriginalDirectDraw::capture_underlay(CapturedUnderlay kind,std::string& error) {
+    if(packed_mode()){scene_->save(scene_slot(kind));error.clear();return true;}
     return capture_surface(underlay_target(kind),error);
 }
 bool Win32OriginalDirectDraw::render_captured_underlay(CapturedUnderlay kind,
@@ -522,6 +470,19 @@ bool Win32OriginalDirectDraw::render_replay_ordered(
     return render_ordered_with_underlay(stream,error,UnderlayKind::Replay);
 }
 
+bool Win32OriginalDirectDraw::render_scene(const std::vector<ResolvedDraw>& stream,
+    std::string& error,UnderlayKind kind) {
+    // Same order as the DD7 path: underlay or 00403540 black fill, then blits.
+    if(kind!=UnderlayKind::None){
+        const auto slot=kind==UnderlayKind::Replay?FrameScene::Slot::Replay:
+            kind==UnderlayKind::Help?FrameScene::Slot::Help:
+            kind==UnderlayKind::Modal?FrameScene::Slot::Modal:FrameScene::Slot::GlobalMovie;
+        if(!scene_->restore(slot)){error="original captured pixels unavailable";return false;}
+    }else if(!scene_->clear(0,error))return false;
+    for(const auto& draw:stream)if(!scene_->draw(draw,error))return false;
+    error.clear();return true;
+}
+
 bool Win32OriginalDirectDraw::render_ordered_with_underlay(
     const std::vector<ResolvedDraw>& stream,std::string& error,UnderlayKind kind) {
 
@@ -529,24 +490,14 @@ bool Win32OriginalDirectDraw::render_ordered_with_underlay(
         error="DirectDraw renderer has not created original primary/backbuffer";
         return false;
     }
+    if(packed_mode())return render_scene(stream,error,kind);
     const bool replay=kind!=UnderlayKind::None;
-    bitmap_frame_valid_=false;bitmap_frame_.clear();opaque_video_.clear();reset_layers();
     const auto* underlay=kind==UnderlayKind::Replay?&replay_underlay_:
         kind==UnderlayKind::Help?&help_underlay_:
         kind==UnderlayKind::GlobalMovie?&global_underlay_:
         kind==UnderlayKind::Modal?&modal_underlay_:nullptr;
     if(replay&&(!underlay||!underlay->valid())){
         error="original captured pixels unavailable";return false;
-    }
-    if(packed_mode()){
-        if(replay){if(!packed_scene_.restore(*underlay)){error="packed underlay restore failed";return false;}}
-        else packed_scene_.clear();
-        for(const auto& draw:stream)if(!blit(draw,error))return false;
-        if(!replay&&frame_output_&&frame_output_->supports_bitmap_frames()){bitmap_frame_=stream;bitmap_frame_valid_=true;}
-        if(frame_output_&&frame_output_->supports_layer_frames()){
-            layer_frame_valid_=true;if(replay)append_pixel_layer(*underlay,0,0);append_layers(stream);
-        }
-        error.clear();return true;
     }
     // Retry the ENTIRE ordered frame after losing a surface. A partial
     // retry would omit earlier blits whose pixels were lost on Restore.
@@ -579,14 +530,6 @@ bool Win32OriginalDirectDraw::render_ordered_with_underlay(
                 }
             }
             if (valid) {
-                if(!replay&&frame_output_&&frame_output_->supports_bitmap_frames()){
-                    bitmap_frame_=stream;bitmap_frame_valid_=true;
-                }
-                if(frame_output_&&frame_output_->supports_layer_frames()){
-                    layer_frame_valid_=true;
-                    if(replay)append_pixel_layer(*underlay,0,0);
-                    append_layers(stream);
-                }
                 error.clear();
                 return true;
             }
@@ -628,7 +571,6 @@ bool Win32OriginalDirectDraw::create_bink_offscreen_surface(
 bool Win32OriginalDirectDraw::blit_bink_offscreen_surface(
     IDirectDrawSurface7* source,int width,int height,
     int x,int y,std::string& error) {
-    bitmap_frame_valid_=false;bitmap_frame_.clear();opaque_video_.clear();
     if(!initialized()||!source||
        width<1||height<1||x<0||y<0||
        x+width>display::kRetailWidth||
@@ -656,16 +598,10 @@ bool Win32OriginalDirectDraw::blit_bink_offscreen_surface(
         if(!read_surface_pixels(source,width,height,pixels,error))return false;
         if(!write_surface_pixels(backbuffer_,pixels,x,y,error))return false;
     }
-    if(layer_frame_valid_){
-        display::PackedFrameSnapshot pixels;std::string ignored;
-        if(read_surface_pixels(source,width,height,pixels,ignored))append_pixel_layer(pixels,x,y);
-        else reset_layers(); // Reference DD7 blit already succeeded.
-    }
     error.clear();return true;
 }
 
 bool Win32OriginalDirectDraw::blit_packed_movie_surface(const display::PackedFrameSnapshot& pixels,int x,int y,std::string& error){
-    bitmap_frame_valid_=false;bitmap_frame_.clear();opaque_video_.clear();
     if(!initialized()||!pixels.valid()||x<0||y<0||x>640||y>480||
        pixels.width>std::size_t(640-x)||pixels.height>std::size_t(480-y)){
         error="native packed movie viewport invalid";return false;
@@ -673,9 +609,9 @@ bool Win32OriginalDirectDraw::blit_packed_movie_surface(const display::PackedFra
     // Native movie pixels already contain the authentic alpha-composited
     // stream. No DD7 offscreen allocation, lock/readback or BltFast is used.
     // Maintain the existing reference backbuffer until its consumers move.
-    if(packed_mode()){if(!packed_scene_.restore(pixels,x,y)){error="packed movie composition failed";return false;}}
-    else if(!write_surface_pixels(backbuffer_,pixels,x,y,error))return false;
-    append_pixel_layer(pixels,x,y);error.clear();return true;
+    if(packed_mode())return scene_->write_pixels(pixels,x,y,error);
+    if(!write_surface_pixels(backbuffer_,pixels,x,y,error))return false;
+    error.clear();return true;
 }
 
 HRESULT Win32OriginalDirectDraw::cooperative_status() const noexcept {
@@ -684,7 +620,6 @@ HRESULT Win32OriginalDirectDraw::cooperative_status() const noexcept {
 
 HRESULT Win32OriginalDirectDraw::prepare_native_frame(std::string& error) {
     cursor_pending_=false;late_default_cursor_.reset();
-    bitmap_frame_valid_=false;bitmap_frame_.clear();opaque_video_.clear();reset_layers();
     if(!initialized()){error="native display preflight without surfaces";return E_POINTER;}
     if(packed_mode()){error.clear();return DD_OK;}
     const HRESULT cooperative=cooperative_status();
@@ -724,27 +659,20 @@ bool Win32OriginalDirectDraw::present(std::string& error) {
             windowed,bitmap_reload);
     };
 
+    if(packed_mode()){
+        // Keep the presented frame (and, if an arrow was drawn, the frame
+        // without it) for underlays and redraws.
+        scene_->save(FrameScene::Slot::Composed);
+        if(cursor_pending_)scene_->copy(FrameScene::Slot::PendingCursorless,FrameScene::Slot::PresentedCursorless);
+        else scene_->forget(FrameScene::Slot::PresentedCursorless);
+        const bool late=cursor_pending_&&late_default_cursor_;
+        cursor_pending_=false;
+        return frame_output_->present(late?&*late_default_cursor_:nullptr,error);
+    }
     // Preserve the COMPLETE composed backbuffer, including independently
     // decoded activity/walkthrough movies, prior to Flip/Blt. Replaying
     // only the bitmap list loses those overlays after device recovery.
     if(!capture_surface(composed_frame_,error))return false;
-    if(frame_output_){
-        const bool submitted=layer_frame_valid_&&has_pixel_layer_?
-            frame_output_->present_layer_frame(composed_frame_,layer_frame_,
-                cursor_pending_&&late_default_cursor_?&pending_cursorless_frame_:nullptr,
-                cursor_pending_&&late_default_cursor_?&*late_default_cursor_:nullptr,error):
-            cursor_pending_&&late_default_cursor_?
-            frame_output_->present_cursor_frame(composed_frame_,pending_cursorless_frame_,*late_default_cursor_,
-                bitmap_frame_valid_?&bitmap_frame_:nullptr,error):opaque_video_.valid()?
-            frame_output_->present_opaque_video(composed_frame_,opaque_video_,error):
-            bitmap_frame_valid_?frame_output_->present_bitmap_frame(composed_frame_,bitmap_frame_,error):
-            frame_output_->present(composed_frame_,error);
-        if(!submitted)return false;
-        if(cursor_pending_)std::swap(pending_cursorless_frame_,presented_cursorless_frame_);
-        else presented_cursorless_frame_.clear();
-        cursor_pending_=false;
-        return true;
-    }
     bool bitmap_reload=false;
     auto hr=try_present(bitmap_reload);
     if (hr==DDERR_SURFACELOST && bitmap_reload) {

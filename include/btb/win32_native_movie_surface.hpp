@@ -29,7 +29,7 @@ public:
     void reset() noexcept{if(legacy_)legacy_->Release();legacy_=nullptr;packed_.reset();width_=height_=0;}
     bool allocate(Win32OriginalDirectDraw& renderer,int width,int height,std::string& error){
         reset();
-        if(renderer.enhanced_output_active()){
+        if(renderer.packed_mode()){
             if(!packed_.allocate(width,height)){error="invalid enhanced movie surface size";return false;}
         }else if(!renderer.create_bink_offscreen_surface(width,height,legacy_,error))return false;
         width_=width;height_=height;error.clear();return true;

@@ -1,40 +1,24 @@
 #pragma once
 #if defined(_WIN32)
 #include <windows.h>
-#include "btb/packed_frame_snapshot.hpp"
-#include "btb/opaque_global_video.hpp"
-#include "btb/frame_composition_layer.hpp"
+#include "btb/frame_scene.hpp"
 #include <string>
-#include <vector>
-#include <array>
-#include <cstdint>
 namespace btb::full_game {
-// Optional native presentation sink. Faithful host passes nullptr and
-// continues to use the original DD7 presentation path.
-struct ResolvedDraw;
-
+// Enhanced presentation sink. The faithful host passes nullptr and keeps the
+// original DirectDraw 7 path. An output owns a FrameScene: the host renders
+// each game frame into it and then calls present().
 class Win32FrameOutput {
 public:
     virtual ~Win32FrameOutput()=default;
     virtual bool initialize(HWND,std::string&)=0;
-    virtual bool present(const display::PackedFrameSnapshot&,std::string&)=0;
-    virtual bool supports_late_cursor() const noexcept{return false;}
-    virtual bool present_cursor_frame(const display::PackedFrameSnapshot& composed,
-        const display::PackedFrameSnapshot&,const ResolvedDraw&,
-        const std::vector<ResolvedDraw>*,std::string& error){return present(composed,error);}
+    [[nodiscard]] virtual FrameScene* scene() noexcept=0;
+    // The frame in scene() is complete. cursor is the default arrow drawn
+    // last this frame (its FrameScene::Slot::PresentedCursorless holds the
+    // frame without it), or nullptr.
+    virtual bool present(const ResolvedDraw* cursor,std::string&)=0;
     virtual unsigned idle_wait_us() const noexcept{return 1000;}
     virtual void request_redraw() noexcept {}
     virtual bool apply_client_cursor() noexcept{return false;}
-    virtual bool supports_bitmap_frames() const noexcept {return false;}
-    virtual bool present_bitmap_frame(const display::PackedFrameSnapshot& frame,
-        const std::vector<ResolvedDraw>&,std::string& error){return present(frame,error);}
-    virtual bool supports_layer_frames() const noexcept{return false;}
-    virtual bool present_layer_frame(const display::PackedFrameSnapshot& composed,
-        const std::vector<FrameCompositionLayer>&,const display::PackedFrameSnapshot*,
-        const ResolvedDraw*,std::string& error){return present(composed,error);}
-    virtual bool supports_opaque_video() const noexcept{return false;}
-    virtual bool present_opaque_video(const display::PackedFrameSnapshot& frame,
-        const OpaqueGlobalVideo&,std::string& error){return present(frame,error);}
     virtual void state_changed(int) noexcept {}
     virtual bool wants_idle_present() const noexcept {return false;}
     virtual bool idle_present(std::string&) {return true;}

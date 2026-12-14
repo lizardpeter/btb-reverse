@@ -140,9 +140,9 @@ struct Host {
             // Enhanced production uses native-only x64 movie backends.
             // Never initialize DirectDraw or create a hidden primary surface.
             if constexpr(sizeof(void*)!=8){out_error="Enhanced Vulkan runtime requires x64 native Bink";return false;}
-            if(!graphics.initialize_packed(window,out_error))return false;
-            graphics.set_dialog_owner(window);graphics.set_frame_output(output);
             if(!output->initialize(window,out_error))return false;
+            if(!graphics.initialize_packed(window,*output,out_error))return false;
+            graphics.set_dialog_owner(window);
         }else if(FAILED(original_win32::initialize_display_for_game_window(
             window,display::DisplayMode::Windowed,graphics,out_error)))
             return false;

@@ -1,0 +1,138 @@
+#pragma once
+// Native Vulkan FrameScene. Every game rendering operation becomes Vulkan
+// work on a 640x480 image: bitmaps are textures drawn as quads, saved frames
+// are image copies, native Bink frames are converted in a fragment shader.
+// No CPU frame composition. Platform-neutral: the presenter supplies the
+// device and queue, tests run it headless.
+#include "btb/frame_scene.hpp"
+
+#include <vulkan/vulkan.h>
+
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace btb::enhanced {
+
+struct VulkanDevice {
+    VkPhysicalDevice physical{};
+    VkDevice device{};
+    VkQueue queue{};
+    std::uint32_t family{};
+};
+
+// Images are kept in VK_IMAGE_LAYOUT_GENERAL; operations are separated by
+// full memory barriers. At 640x480 this costs nothing and keeps it simple.
+class VulkanScene final : public full_game::FrameScene {
+public:
+    static constexpr VkFormat kFormat = VK_FORMAT_B8G8R8A8_UNORM;
+    static constexpr std::uint32_t kWidth = 640, kHeight = 480;
+
+    VulkanScene() = default;
+    ~VulkanScene() override;
+    VulkanScene(const VulkanScene&) = delete;
+    VulkanScene& operator=(const VulkanScene&) = delete;
+
+    // shader_directory holds blitVS/blitPS/movieVS/moviePS .spv.
+    bool initialize(const VulkanDevice& device, const std::filesystem::path& shader_directory,
+                    std::string& error);
+    void shutdown() noexcept;
+
+    // FrameScene
+    bool clear(std::uint32_t color, std::string& error) override;
+    bool draw(const full_game::ResolvedDraw& draw, std::string& error) override;
+    bool write_pixels(const display::PackedFrameSnapshot& pixels, int x, int y,
+                      std::string& error) override;
+    bool write_yuva(const bink32_recovered::BinkNativeYuVaFrame& frame, std::string& error) override;
+    void save(Slot slot) override;
+    bool restore(Slot slot) override;
+    void copy(Slot from, Slot to) override;
+    void forget(Slot slot) override;
+    [[nodiscard]] bool has(Slot slot) const override;
+    bool read(display::PackedFrameSnapshot& out, std::string& error) override;
+    void release_bitmaps() noexcept override;
+
+    // Presentation. Overlay = a slot with one more bitmap drawn on top
+    // (the late-sampled cursor); it never changes the frame or the slots.
+    bool compose_overlay(Slot base, const full_game::ResolvedDraw& draw, std::string& error);
+    bool read_overlay(display::PackedFrameSnapshot& out, std::string& error) { return read_image(overlay_, out, error); }
+    // Submit everything recorded so far. The frame (and overlay) can then be
+    // read by transfer commands submitted later to the same queue.
+    bool submit(std::string& error);
+    [[nodiscard]] VkImage frame_image() const noexcept { return frame_.image; }
+    [[nodiscard]] VkImage overlay_image() const noexcept { return overlay_.image; }
+    [[nodiscard]] VkImage image(Slot s) const noexcept { return slots_[static_cast<std::size_t>(s)].image; }
+    [[nodiscard]] std::uint64_t submissions() const noexcept { return submissions_; }
+
+private:
+    struct Image {
+        VkImage image{};
+        VkDeviceMemory memory{};
+        VkImageView view{};
+        std::uint32_t width{}, height{};
+    };
+    struct Texture {
+        Image image{};
+        VkDescriptorSet set{};
+    };
+    struct Buffer {
+        VkBuffer buffer{};
+        VkDeviceMemory memory{};
+        void* mapped{};
+        VkDeviceSize size{};
+    };
+    enum class Pass { None, Frame, Overlay };
+
+    bool create_image(Image& out, std::uint32_t w, std::uint32_t h, VkFormat format,
+                      VkImageUsageFlags usage, std::string& error);
+    void destroy(Image& image) noexcept;
+    bool create_buffer(Buffer& out, VkDeviceSize size, VkBufferUsageFlags usage, std::string& error);
+    void destroy(Buffer& buffer) noexcept;
+    bool memory_type(std::uint32_t allowed, VkMemoryPropertyFlags wanted, std::uint32_t& index) const;
+    bool create_pipelines(const std::filesystem::path& shaders, std::string& error);
+    bool begin(std::string& error);
+    void end_pass();
+    void begin_pass(Pass pass);
+    void barrier();
+    // Copy bytes into the staging ring; returns its buffer offset.
+    bool stage(const void* bytes, VkDeviceSize size, VkDeviceSize& offset, std::string& error);
+    void upload(const Image& image, VkDeviceSize offset, std::uint32_t x, std::uint32_t y,
+                std::uint32_t w, std::uint32_t h);
+    void copy_image(const Image& from, const Image& to, std::uint32_t w = kWidth, std::uint32_t h = kHeight);
+    bool texture(const full_game::ResolvedDraw& draw, const Texture*& out, std::string& error);
+    bool record_blit(Pass pass, const full_game::ResolvedDraw& draw, std::string& error);
+    bool wait(std::string& error);
+    bool read_image(const Image& image, display::PackedFrameSnapshot& out, std::string& error);
+    Image& slot_image(Slot s) { return slots_[static_cast<std::size_t>(s)]; }
+
+    VulkanDevice vk_{};
+    VkCommandPool pool_{};
+    VkCommandBuffer cmd_{};
+    VkFence fence_{};
+    bool recording_{}, in_flight_{};
+    Pass pass_{Pass::None};
+    std::uint64_t submissions_{};
+
+    Image frame_{}, overlay_{}, backdrop_{};
+    std::array<Image, kSlots> slots_{};
+    std::array<bool, kSlots> slot_valid_{};
+    std::array<Image, 4> planes_{};  // Y, U, V, A of the current movie size
+    VkDescriptorSet movie_set_{};
+
+    Buffer staging_{};
+    VkDeviceSize staging_used_{};
+    std::vector<Buffer> retired_staging_{};
+    Buffer readback_{};
+
+    VkDescriptorSetLayout blit_layout_{}, movie_layout_{};
+    VkPipelineLayout blit_pipeline_layout_{}, movie_pipeline_layout_{};
+    VkPipeline blit_pipeline_{}, movie_pipeline_{};
+    VkDescriptorPool pool_descriptors_{};
+    VkDescriptorPool movie_descriptors_{};
+    std::unordered_map<std::filesystem::path, Texture> textures_{};
+};
+
+}  // namespace btb::enhanced

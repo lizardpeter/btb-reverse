@@ -1,3 +1,4 @@
+#include "btb/cpu_frame_scene.hpp"
 #include "btb/win32_original_directdraw.hpp"
 #include "btb/win32_native_movie_surface.hpp"
 #include <iostream>
@@ -29,13 +30,12 @@ struct Fixture {
     }
 };
 struct Sink final:Win32FrameOutput {
+    CpuFrameScene cpu;
     display::PackedFrameSnapshot latest;
-    unsigned presents{},layers{};
+    unsigned presents{};
     bool initialize(HWND,std::string&)override{return true;}
-    bool present(const display::PackedFrameSnapshot& p,std::string& error)override{latest=p;++presents;error.clear();return true;}
-    bool supports_layer_frames()const noexcept override{return true;}
-    bool present_layer_frame(const display::PackedFrameSnapshot& p,const std::vector<FrameCompositionLayer>& stream,
-        const display::PackedFrameSnapshot*,const ResolvedDraw*,std::string& error)override{layers=static_cast<unsigned>(stream.size());return present(p,error);}
+    FrameScene* scene()noexcept override{return &cpu;}
+    bool present(const ResolvedDraw*,std::string& error)override{++presents;return cpu.read(latest,error);}
     void map_pointer(int&,int&,int,int)const noexcept override{}
     void toggle_borderless()noexcept override{}
     void shutdown()noexcept override{}
@@ -56,8 +56,7 @@ int main(){
     Fixture fixture;if(!fixture.create())return fail("temporary BMP creation");
     Sink sink;Win32OriginalDirectDraw renderer;std::string error;
     if(renderer.initialize(window.hwnd,display::DisplayMode::Windowed,error)||renderer.initialized()||error.find("disabled")==std::string::npos)return fail("legacy factory must be disabled",error);
-    if(!renderer.initialize_packed(window.hwnd,error)||!renderer.packed_mode()||renderer.bink_render_target())return fail("packed initialize",error);
-    renderer.set_frame_output(&sink);
+    if(!renderer.initialize_packed(window.hwnd,sink,error)||!renderer.packed_mode()||renderer.bink_render_target())return fail("packed initialize",error);
     ResolvedDraw draw{{"fixture",30,40,{},true},{AssetResolutionStatus::FoundInstalled,fixture.path,{}}};
     if(!renderer.render_ordered({draw},error)||!renderer.present(error))return fail("packed sprite",error);
     if(pixel(sink.latest,30,40)!=0xff0000||pixel(sink.latest,31,40)!=0||
@@ -69,12 +68,12 @@ int main(){
     Win32NativeMovieSurface movie,frozen;
     if(!movie.allocate(renderer,3,3,error)||!movie.write(white(3,3),error)||!frozen.clone_from(renderer,movie,error)||
        !frozen.blit(renderer,100,100,error)||!renderer.present(error))return fail("native movie storage / mixed frame",error);
-    if(sink.layers!=2||pixel(sink.latest,100,100)!=0xffffff||pixel(sink.latest,30,40)!=0xff0000)return fail("mixed layer output");
+    if(pixel(sink.latest,100,100)!=0xffffff||pixel(sink.latest,30,40)!=0xff0000)return fail("mixed layer output");
     if(!renderer.recreate(window.hwnd,display::DisplayMode::Windowed,error)||!renderer.restore_last_composed_frame(error)||
        renderer.bink_render_target()||!renderer.present(error)||pixel(sink.latest,100,100)!=0xffffff)return fail("recreate without DD7",error);
     IDirectDrawSurface7* forbidden=nullptr;
     if(renderer.create_bink_offscreen_surface(2,2,forbidden,error)||forbidden)return fail("unexpected legacy surface allocation");
     if(GetModuleHandleW(L"ddraw.dll"))return fail("DirectDraw unexpectedly loaded during packed scene test");
-    std::cout<<"PASS: Win32 packed scene, bitmap, native global/overlay movie, captured modal and recreation without DD7\n";
+    std::cout<<"PASS: Win32 enhanced scene, bitmap, native global/overlay movie, captured modal and recreation without DD7\n";
     return 0;
 }
