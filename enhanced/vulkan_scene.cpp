@@ -16,7 +16,8 @@ bool vk_ok(VkResult result, const char* step, std::string& error) {
 }
 constexpr VkImageSubresourceRange kRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 constexpr VkImageSubresourceLayers kLayers{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-constexpr VkDeviceSize kStagingBytes = 16u << 20;
+constexpr VkDeviceSize kStagingBytes = 32u << 20;
+constexpr VkDeviceSize kBlockBytes = 64u << 20;
 
 struct BlitConstants { std::int32_t destination[4]; std::int32_t source[2]; std::int32_t keyed, pad; };
 struct MovieConstants { std::int32_t destination[4]; };
@@ -242,6 +243,10 @@ bool VulkanScene::create_pipelines(const SceneShaders& shaders, std::string& err
 bool VulkanScene::initialize(const VulkanDevice& device, const SceneShaders& shaders, std::string& error) {
     shutdown();
     vk_ = device;
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(vk_.physical, &props);
+    max_tile_ = props.limits.maxImageDimension2D;
+    if (tile_override_) max_tile_ = std::min(max_tile_, tile_override_);
     VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pi.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     pi.queueFamilyIndex = vk_.family;
@@ -296,7 +301,15 @@ bool VulkanScene::initialize(const VulkanDevice& device, const SceneShaders& sha
 void VulkanScene::shutdown() noexcept {
     if (!vk_.device) return;
     vkDeviceWaitIdle(vk_.device);
-    release_bitmaps();
+    for (auto& [path, t] : textures_)
+        for (auto& tile : t.tiles) destroy_tile(tile);
+    textures_.clear();
+    for (auto& tile : retired_tiles_) destroy_tile(tile);
+    retired_tiles_.clear();
+    texture_bytes_ = 0;
+    for (auto& b : blocks_)
+        if (b.memory) vkFreeMemory(vk_.device, b.memory, nullptr);
+    blocks_.clear();
     for (auto& [id, image] : surfaces_) destroy(image);
     surfaces_.clear();
     for (auto& image : retired_images_) destroy(image);
@@ -347,6 +360,8 @@ bool VulkanScene::wait(std::string& error) {
     if (!recording_) {
         for (auto& image : retired_images_) destroy(image);
         retired_images_.clear();
+        for (auto& tile : retired_tiles_) destroy_tile(tile);
+        retired_tiles_.clear();
     }
     staging_used_ = 0;
     return true;
@@ -360,6 +375,7 @@ bool VulkanScene::begin(std::string& error) {
     info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (!vk_ok(vkBeginCommandBuffer(cmd_, &info), "begin scene commands", error)) return false;
     recording_ = true;
+    ++recording_id_;
     // Orders this frame after everything submitted earlier to the queue,
     // including the presenter's reads of the previous frame.
     barrier();
@@ -409,7 +425,9 @@ bool VulkanScene::stage(const void* bytes, VkDeviceSize size, VkDeviceSize& offs
         // Keep the full buffer alive until this submission completes.
         retired_staging_.push_back(staging_);
         staging_ = {};
-        if (!create_buffer(staging_, std::max(kStagingBytes, size), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, error))
+        // Grow, so a big load does not allocate a new buffer every time.
+        const auto grown = std::max({kStagingBytes, size, 2 * retired_staging_.back().size});
+        if (!create_buffer(staging_, grown, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, error))
             return false;
         staging_used_ = 0;
         offset = 0;
@@ -458,52 +476,167 @@ bool VulkanScene::clear(std::uint32_t color, std::string& error) {
     return true;
 }
 
-bool VulkanScene::texture(const full_game::ResolvedDraw& draw, const Texture*& out, std::string& error) {
-    if (!draw.source.found()) { error = "unresolved bitmap " + draw.original.source_asset; return false; }
-    if (auto it = textures_.find(draw.source.absolute_path); it != textures_.end()) {
-        out = &it->second; return true;
+void VulkanScene::destroy_tile(Tile& tile) noexcept {
+    if (!vk_.device) return;
+    if (tile.set) vkFreeDescriptorSets(vk_.device, pool_descriptors_, 1, &tile.set);
+    if (tile.image.view) vkDestroyImageView(vk_.device, tile.image.view, nullptr);
+    if (tile.image.image) vkDestroyImage(vk_.device, tile.image.image, nullptr);
+    if (tile.block < blocks_.size() && tile.image.image) {
+        auto& b = blocks_[tile.block];
+        if (b.live && --b.live == 0) b.used = 0;  // the whole block is free again
     }
-    display::DecodedBitmap decoded;
-    if (!display::decode_bmp_file(draw.source.absolute_path, decoded, error)) return false;
-    Texture t{};
+    tile = {};
+}
+
+void VulkanScene::retire(Texture& texture) {
+    texture_bytes_ -= texture.bytes;
+    for (auto& tile : texture.tiles) retired_tiles_.push_back(tile);
+    texture.tiles.clear();
+}
+
+void VulkanScene::trim_textures(VkDeviceSize incoming) {
+    // Evict least recently used bitmaps not drawn in the frame being recorded.
+    while (texture_bytes_ + incoming > texture_budget_) {
+        auto oldest = textures_.end();
+        for (auto it = textures_.begin(); it != textures_.end(); ++it)
+            if (it->second.last_used != recording_id_ &&
+                (oldest == textures_.end() || it->second.last_used < oldest->second.last_used))
+                oldest = it;
+        if (oldest == textures_.end()) return;
+        retire(oldest->second);
+        textures_.erase(oldest);
+    }
+}
+
+bool VulkanScene::create_tile(Tile& tile, std::uint32_t w, std::uint32_t h, std::string& error) {
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = kFormat;
+    info.extent = {w, h, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (!vk_ok(vkCreateImage(vk_.device, &info, nullptr, &tile.image.image), "create bitmap texture", error)) return false;
+    VkMemoryRequirements req{};
+    vkGetImageMemoryRequirements(vk_.device, tile.image.image, &req);
+    std::uint32_t type = 0;
+    if (!memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, type)) {
+        error = "no device-local memory for a bitmap"; return false;
+    }
+    // Place it in a block with room, or start a new block.
+    std::size_t index = blocks_.size();
     VkDeviceSize offset = 0;
-    if (!create_image(t.image, decoded.width, decoded.height, kFormat,
-                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, error) ||
-        !stage(decoded.bgra.data(), decoded.bgra.size(), offset, error)) {
-        destroy(t.image); return false;
+    for (std::size_t i = 0; i < blocks_.size(); ++i) {
+        auto& b = blocks_[i];
+        const auto aligned = (b.used + req.alignment - 1) / req.alignment * req.alignment;
+        if (b.type == type && b.memory && aligned + req.size <= b.size) { index = i; offset = aligned; break; }
     }
-    upload(t.image, offset, 0, 0, decoded.width, decoded.height);
+    if (index == blocks_.size()) {
+        Block b{};
+        b.size = std::max(kBlockBytes, req.size);
+        b.type = type;
+        VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        alloc.allocationSize = b.size;
+        alloc.memoryTypeIndex = type;
+        if (!vk_ok(vkAllocateMemory(vk_.device, &alloc, nullptr, &b.memory), "allocate bitmap memory", error))
+            return false;
+        blocks_.push_back(b);
+    }
+    auto& block = blocks_[index];
+    if (!vk_ok(vkBindImageMemory(vk_.device, tile.image.image, block.memory, offset), "bind bitmap memory", error))
+        return false;
+    block.used = offset + req.size;
+    ++block.live;
+    tile.block = index;
+    tile.image.width = w;
+    tile.image.height = h;
+    VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    view.image = tile.image.image;
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = kFormat;
+    view.subresourceRange = kRange;
+    if (!vk_ok(vkCreateImageView(vk_.device, &view, nullptr, &tile.image.view), "bitmap view", error)) return false;
     VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     alloc.descriptorPool = pool_descriptors_;
     alloc.descriptorSetCount = 1;
     alloc.pSetLayouts = &blit_layout_;
-    if (vkAllocateDescriptorSets(vk_.device, &alloc, &t.set) != VK_SUCCESS) {
-        // Thousands of distinct bitmaps in one activity: start the cache over.
-        if (!submit(error) || !wait(error)) { destroy(t.image); return false; }
-        auto keep = std::move(t);
-        release_bitmaps();
-        t = std::move(keep);
-        if (!begin(error) || !vk_ok(vkAllocateDescriptorSets(vk_.device, &alloc, &t.set), "bitmap descriptor", error)) {
-            destroy(t.image); return false;
-        }
-    }
-    VkDescriptorImageInfo image{VK_NULL_HANDLE, t.image.view, VK_IMAGE_LAYOUT_GENERAL};
+    if (!vk_ok(vkAllocateDescriptorSets(vk_.device, &alloc, &tile.set), "bitmap descriptor", error)) return false;
+    VkDescriptorImageInfo image{VK_NULL_HANDLE, tile.image.view, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    write.dstSet = t.set;
+    write.dstSet = tile.set;
     write.descriptorCount = 1;
     write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
     write.pImageInfo = &image;
     vkUpdateDescriptorSets(vk_.device, 1, &write, 0, nullptr);
+    return true;
+}
+
+bool VulkanScene::texture(const full_game::ResolvedDraw& draw, Texture*& out, std::string& error) {
+    if (!draw.source.found()) { error = "unresolved bitmap " + draw.original.source_asset; return false; }
+    if (auto it = textures_.find(draw.source.absolute_path); it != textures_.end()) {
+        it->second.last_used = recording_id_;
+        out = &it->second;
+        return true;
+    }
+    display::DecodedBitmap decoded;
+    if (!display::decode_bmp_file(draw.source.absolute_path, decoded, error)) return false;
+    trim_textures(decoded.bgra.size());
+    VkDeviceSize offset = 0;
+    if (!stage(decoded.bgra.data(), decoded.bgra.size(), offset, error)) return false;
+    Texture t{};
+    t.width = std::int32_t(decoded.width);
+    t.height = std::int32_t(decoded.height);
+    t.bytes = decoded.bgra.size();
+    t.last_used = recording_id_;
+    end_pass();
+    std::vector<VkImageMemoryBarrier> to_general;
+    for (std::uint32_t y = 0; y < decoded.height; y += max_tile_)
+        for (std::uint32_t x = 0; x < decoded.width; x += max_tile_) {
+            Tile tile{};
+            tile.x = std::int32_t(x);
+            tile.y = std::int32_t(y);
+            const auto w = std::min(max_tile_, decoded.width - x), h = std::min(max_tile_, decoded.height - y);
+            if (!create_tile(tile, w, h, error)) {
+                destroy_tile(tile);
+                for (auto& done : t.tiles) destroy_tile(done);
+                return false;
+            }
+            t.tiles.push_back(tile);
+        }
+    texture_bytes_ += t.bytes;
+    for (const auto& tile : t.tiles) {
+        VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = tile.image.image;
+        b.subresourceRange = kRange;
+        to_general.push_back(b);
+    }
+    vkCmdPipelineBarrier(cmd_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                         nullptr, std::uint32_t(to_general.size()), to_general.data());
+    for (const auto& tile : t.tiles) {
+        VkBufferImageCopy region{};
+        region.bufferOffset = offset + (VkDeviceSize(tile.y) * decoded.width + std::uint32_t(tile.x)) * 4;
+        region.bufferRowLength = decoded.width;
+        region.imageSubresource = kLayers;
+        region.imageExtent = {tile.image.width, tile.image.height, 1};
+        vkCmdCopyBufferToImage(cmd_, staging_.buffer, tile.image.image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+    }
+    barrier();
     out = &textures_.emplace(draw.source.absolute_path, std::move(t)).first->second;
     return true;
 }
 
 bool VulkanScene::record_blit(const Image& target, const full_game::ResolvedDraw& draw, std::string& error) {
     if (!begin(error)) return false;
-    const Texture* t = nullptr;
+    Texture* t = nullptr;
     if (!texture(draw, t, error)) return false;
     // Same validation and clipping as PackedScene::blit.
-    const int w = int(t->image.width), h = int(t->image.height);
+    const int w = t->width, h = t->height;
     const auto& d = draw.original;
     const auto src = d.source_rectangle.value_or(full_game::Rect{0, 0, w, h});
     if (src.left < 0 || src.top < 0 || src.right > w || src.bottom > h || src.right <= src.left ||
@@ -514,13 +647,21 @@ bool VulkanScene::record_blit(const Image& target, const full_game::ResolvedDraw
                                                       d.destination_clip.value_or(full_game::Rect{0, 0, 640, 480}));
     if (!c.visible) return true;
     begin_pass(target);
-    BlitConstants k{{c.destination.left, c.destination.top, c.destination.right, c.destination.bottom},
-                    {c.source.left, c.source.top}, d.color_keyed ? 1 : 0, 0};
     vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, blit_pipeline_);
-    vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, blit_pipeline_layout_, 0, 1, &t->set, 0, nullptr);
-    vkCmdPushConstants(cmd_, blit_pipeline_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(k), &k);
-    vkCmdDraw(cmd_, 4, 1, 0, 0);
+    const int cw = c.destination.right - c.destination.left, ch = c.destination.bottom - c.destination.top;
+    for (const auto& tile : t->tiles) {
+        // The part of the clipped source rectangle inside this tile.
+        const int l = std::max(c.source.left, tile.x), r = std::min(c.source.left + cw, tile.x + int(tile.image.width));
+        const int tp = std::max(c.source.top, tile.y), b = std::min(c.source.top + ch, tile.y + int(tile.image.height));
+        if (l >= r || tp >= b) continue;
+        const int dx = c.destination.left + (l - c.source.left), dy = c.destination.top + (tp - c.source.top);
+        BlitConstants k{{dx, dy, dx + (r - l), dy + (b - tp)}, {l - tile.x, tp - tile.y}, d.color_keyed ? 1 : 0, 0};
+        vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, blit_pipeline_layout_, 0, 1, &tile.set, 0,
+                                nullptr);
+        vkCmdPushConstants(cmd_, blit_pipeline_layout_, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           sizeof(k), &k);
+        vkCmdDraw(cmd_, 4, 1, 0, 0);
+    }
     return true;
 }
 
@@ -717,14 +858,9 @@ bool VulkanScene::read_image(const Image& image, display::PackedFrameSnapshot& o
 }
 
 void VulkanScene::release_bitmaps() noexcept {
-    if (!vk_.device || textures_.empty()) return;
-    std::string ignored;
-    // Recorded draws may still reference these textures.
-    if (recording_) (void)submit(ignored);
-    (void)wait(ignored);
-    for (auto& [path, t] : textures_) destroy(t.image);
-    textures_.clear();
-    vkResetDescriptorPool(vk_.device, pool_descriptors_, 0);
+    // The game frees an activity's bitmaps when it leaves it. GPU copies stay
+    // cached (bounded by texture_budget_) so going back is instant.
+    if (vk_.device) trim_textures(0);
 }
 
 }  // namespace btb::enhanced
