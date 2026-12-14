@@ -37,10 +37,13 @@ void play(const fs::path& root,const fs::path& save,int conductor,int profile) {
     check(!intro.audio.empty()&&intro.audio.back().sound_id==band::kVoiceBase[conductor]&&intro.audio.back().input_interruptible,"missing conductor opening voice");
     std::array<std::int32_t,120> expected{};expected.fill(-1);
     for(int row=0;row<5;++row)for(int type=0;type<10;++type){
-        const auto box=band::kPaletteHitboxes[type];
-        run.update((box.left+box.right)/2,(box.top+box.bottom)/2,true);
+        // 0041FB90 tests the cursor moved 5 px (10 while a brick is held)
+        // against the machine regions machinedata.txt supplies.
+        const auto box=run.live->activity()->machine_data().machine_static_animation_rects[std::size_t(type)];
+        run.update((box.left+box.right)/2-5,(box.top+box.bottom)/2-5,true);
         const int second=type*2;
-        run.update(band::kGridX+second*band::kCellWidth+1,band::kGridY+row*band::kCellHeight+1,true);
+        run.update(band::kGridX+second*band::kCellWidth+band::kCellWidth/2-10,
+                   band::kGridY+row*band::kCellHeight+band::kCellHeight/2-10,true);
         expected[band::cell_index(row,second)]=type;
         if(type%2)expected[band::cell_index(row,second+1)]=band::kContinuation;
     }

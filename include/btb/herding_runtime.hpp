@@ -323,8 +323,8 @@ struct FoodPickupHotspot {
 [[nodiscard]] constexpr FoodPickupSoundChoices food_pickup_sound_ids(
     FoodType food) noexcept {
     switch (food) {
-        case FoodType::DuckFood: return {582, 609};   // PC_PIC_02 / PC_TR_02
-        case FoodType::RabbitFood: return {583, 610}; // PC_PIC_03 / PC_TR_03
+        case FoodType::DuckFood: return {582, 609};   // PC_PIC_02 / PC_TR_03 (binklist rows)
+        case FoodType::RabbitFood: return {583, 610}; // PC_PIC_03 / PC_TR_02 (binklist rows)
         case FoodType::SheepFood: return {584, 611};  // PC_PIC_04 / PC_TR_04
         default: return {-1, -1};
     }

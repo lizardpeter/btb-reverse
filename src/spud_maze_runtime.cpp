@@ -9,17 +9,17 @@ namespace btb::spud_maze {
 
 RepairSelection select_repair_damage(
     Difficulty difficulty,
-    std::int32_t phase_seed_1_to_4) {
+    std::int32_t phase_seed) {
 
-    if (phase_seed_1_to_4 < 1 || phase_seed_1_to_4 > 4) {
+    if (phase_seed < 0 || phase_seed > 3) {
         throw std::runtime_error(
-            "Spud Maze repair phase seed must match retail rand()%4 + 1");
+            "Spud Maze repair phase seed must match retail rand()&3");
     }
 
     RepairSelection result;
     const auto divisor = repair_damage_divisor(difficulty);
 
-    std::int32_t counter = phase_seed_1_to_4;
+    std::int32_t counter = phase_seed;
     for (std::size_t i = 0; i < kRepairPointCount; ++i) {
         const bool damaged = (counter % divisor) == 0;
         result.damaged[i] = damaged;

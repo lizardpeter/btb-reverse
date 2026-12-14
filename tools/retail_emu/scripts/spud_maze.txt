@@ -1,0 +1,58 @@
+# New player, then spud_maze from the activity select into play.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 4000
+wait 6000
+mark activity-select
+move 100 115
+wait 500
+click
+wait 2500
+wait 20000
+mark step1
+move 465 291
+wait 500
+click
+wait 2500
+wait 20000
+mark step2
+move 455 407
+wait 500
+click
+wait 1500
+move 320 409
+wait 500
+click
+# Anchor to the run state so in-game input lands on the same game frame.
+wait_state 27
+# Spud Skate runs at the movies' 15 frames a second: count frames.
+frames 90
+mark play-start
+move 300 250
+frames 12
+click
+frames 45
+mark play-click
+move 200 300
+frames 12
+click
+frames 75
+mark play-later

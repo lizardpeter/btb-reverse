@@ -378,8 +378,14 @@ void GameRoot::consume_pregame_action(
         default:break;
         }
     }
-    if (choice.skate_immediate_start) {
-        globals_.spud_skate_start_latch = true;
+    // 0042AF19/0042B624/0042BC89/0042C5B9 (and Golf/Spud Maze, which jump
+    // into the Maze/Skate handlers): Back to a chooser sets 0x51C32C so the
+    // chooser does not replay its startup movie; Skate's -2 Start does too.
+    const auto* pair = retail_pregame_for_state(update);
+    if (choice.skate_immediate_start ||
+        (choice.leaves_to_parent && pair &&
+         pair->back != game_flow::State::ActivitySelectSetup)) {
+        globals_.chooser_movie_skip_latch = true;
     }
     if (choice.next_state) {
         globals_.dispatcher.current_state =
@@ -540,7 +546,44 @@ GameFrame GameRoot::advance(const ActivityFrameInput& sample) {
     help_hover_=over;
     if(!result.effects.draws.empty()&&result.kind!=FrameKind::Intercept)
         last_presentable_draws_=result.effects.draws;
+    update_input_processing_gate(result);
     return result;
+}
+
+void GameRoot::update_input_processing_gate(const GameFrame& frame) noexcept {
+    // OpenGlobalBinkMovie (00408F43) disables input processing.
+    if(frame.original_startup_sequence_movie_path||frame.original_scene_set_movie_path||
+       frame.original_completion_movie_path||frame.original_global_intro_movie_index) {
+        input_processing_gate_=false;
+        return;
+    }
+    if(frame.effects.input_processing_gate) {
+        input_processing_gate_=*frame.effects.input_processing_gate;
+        return;
+    }
+    // Every other caller of EnableInputProcessing (00408440) runs on each
+    // update of its screen: the nine non-Fireworks activity updates,
+    // UpdateGenericUIScreenInteraction (activity select, choosers, pregame
+    // and replay screens) and UpdatePlayerProfileScreen. Contextual help
+    // replaces the game-flow dispatch and enables nothing.
+    if(frame.kind==FrameKind::Intercept||!frame.dispatch.dispatch)return;
+    using game_flow::StateKind;
+    const auto& state=*frame.dispatch.dispatch;
+    switch(state.kind){
+    case StateKind::ActivityRun:
+        if(frame.activity&&*frame.activity!=ActivityId::Fireworks)input_processing_gate_=true;
+        break;
+    case StateKind::PregameUpdate:
+    case StateKind::ChooserUpdate:
+    case StateKind::ReplayUpdate:
+        input_processing_gate_=true;
+        break;
+    default:
+        if(state.state==game_flow::State::ActivitySelectUpdate||
+           (state.state==game_flow::State::PlayerProfileAndNameEntry&&!name_entry_))
+            input_processing_gate_=true;
+        break;
+    }
 }
 
 GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
@@ -876,10 +919,9 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 // Retail case 0 loads name signs and starts entername.wav
                 // immediately after UpdateStartupVideoSequence completes.
                 set_outer_state(game_flow::State::PlayerProfileAndNameEntry);
-                result.effects.audio.push_back({
-                    AudioOperation::StartBackingTrack,
-                    "Data/music/entername.wav"
-                });
+                Audio music{AudioOperation::StartBackingTrack,"Data/music/entername.wav"};
+                music.play_once=true;  // 0042A52A CSound_Play(0,0)
+                result.effects.audio.push_back(music);
                 result.state_changed = true;
             }
         }
@@ -968,10 +1010,9 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
     }
     if (state.state == game_flow::State::PlayerProfileAndNameEntry &&
         profile_intro_music_pending_) {
-        result.effects.audio.push_back({
-            AudioOperation::StartBackingTrack,
-            "Data/music/entername.wav"
-        });
+        Audio music{AudioOperation::StartBackingTrack,"Data/music/entername.wav"};
+        music.play_once=true;  // 0042A52A CSound_Play(0,0)
+        result.effects.audio.push_back(music);
         profile_intro_music_pending_ = false;
     }
     if (state.state == game_flow::State::PlayerProfileAndNameEntry && name_entry_) {
@@ -1008,7 +1049,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                  .y=effective_input.pointer_y,
                  .down=effective_input.pointer_button_held,
                  .click=effective_input.click_pulse,
-                 .introduction_gate=false},
+                 .introduction_gate=effective_input.profile_introduction_pending},
                 *profile_screen_driver_);
         } catch (const std::exception& e) {
             result.kind=FrameKind::FrontEndFailed;
@@ -1018,6 +1059,19 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         if (!profile_screen_driver_->end_frame(result.error)) {
             result.kind=FrameKind::FrontEndFailed;
             return result;
+        }
+        // RunMainGameFlow case 1 after 0042E110 returns (0042A56C..0042A673):
+        // clear the help-mode selector, then the welcome voice sequence.
+        // 0042A53D's Bink-diagnostic frame-delta reset only runs with Bink
+        // diagnostics enabled (0x004FC074 > 0), which retail never sets.
+        profile_screen_state_.profile_help_mode=false;
+        {
+            int named=0;
+            for(const auto& profile:globals_.profile_metadata)
+                if(profile.name_length>0)++named;   // 0042A5C4: 0x0051B404[5] > 0
+            Audio intro{AudioOperation::RetailProfileIntroduction};
+            intro.named_profiles=named;
+            result.effects.audio.push_back(intro);
         }
         // Retail profile deletion truncates the activity files through
         // 0042E110; the shared metadata and visible progress must also be
@@ -1092,6 +1146,11 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 return result;
             }
             activity_select_initialized_ = true;
+            // 0042A87E: CSoundManager_Create(0x51C2B4,"Data\music\
+            // actselectintro.wav") then the shared tail's CSound_Play(0,0).
+            Audio music{AudioOperation::StartBackingTrack,"Data/music/actselectintro.wav"};
+            music.play_once=true;
+            result.effects.audio.push_back(music);
             globals_.dispatcher.current_state =
                 static_cast<int>(game_flow::State::ActivitySelectUpdate);
             result.kind = FrameKind::FrontEndInitialized;
@@ -1172,6 +1231,26 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             generic_front_end_initialized_[key] = true;
             globals_.dispatcher.current_state =
                 static_cast<int>(update_state);
+            if (menu) {
+                if (const auto movie =
+                        retail_chooser_startup_movie_index(menu->setup)) {
+                    // Chooser setup: with 0x51C32C clear, step the state
+                    // back, enter global movie mode 14 and open the
+                    // activity's startup Bink; 0x51C314=1 makes the update
+                    // state's first frame play the chooser intro voice.
+                    // Either way the latch is cleared.
+                    const bool play_movie = !globals_.chooser_movie_skip_latch;
+                    globals_.chooser_movie_skip_latch = false;
+                    driver->arm_chooser_intro(play_movie);
+                    if (play_movie) {
+                        result.original_global_intro_movie_index = *movie;
+                        globals_.dispatcher.current_state =
+                            static_cast<int>(setup_state);
+                        globals_.dispatcher.generic_screen_mode = 14;
+                        globals_.dispatcher.global_movie_finished = false;
+                    }
+                }
+            }
             if (pregame) {
                 // Native setup loads the instructed generic screen, then
                 // opens the independent walkthrough via 0x4281D0.
@@ -1299,6 +1378,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         if (initialized_activity_ != activity->id) {
             drivers_[index]->configure_menu_state(globals_.menu);
             drivers_[index]->configure_display_mode(effective_input.original_windowed_display);
+            drivers_[index]->observe_init_input(effective_input);
         }
         if (initialized_activity_ != activity->id &&
             !drivers_[index]->initialize(*globals_.active_profile,
@@ -1307,8 +1387,21 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             return result;
         }
         initialized_activity_ = activity->id;
+        // RunMainGameFlow's init cases (e.g. Dino 0042B088): 0x0051C33C=1,
+        // BeginLoadingCursorAnimation loops the loading sting, the activity
+        // initializer runs, then EndLoadingCursorAnimation.
+        result.effects.audio.insert(result.effects.audio.begin(),
+                                    Audio{AudioOperation::StartLoadingSting});
+        loading_sting_playing_=true;
+        if(activity->id==ActivityId::Squirrel) {
+            // InitializeSquirrelActivity stops it itself (00425767).
+            result.effects.audio.push_back(Audio{AudioOperation::StopLoadingSting});
+            loading_sting_playing_=false;
+        }
         shared_back_hover_=false;
         pending_confirmed_leave_=false;
+        // InitializeSpudMazeActivity (004207E0) sets 0x51C32C first thing.
+        if(activity->id==ActivityId::SpudMaze)globals_.chooser_movie_skip_latch=true;
         // 00411C80 and 0040B7E0 initialize the completion return to 4.
         if(activity->id==ActivityId::Fireworks ||
            activity->id==ActivityId::ParkDesigner) {
@@ -1387,6 +1480,13 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
     // activity's own placement/shot interaction.
     if(shared_back_click)effective_input.click_pulse=false;
     result.effects = drivers_[index]->advance(effective_input);
+    if(loading_sting_playing_) {
+        // Each activity update's startup branch stops the sting before its
+        // own music or opening voice (e.g. Dino 0040A37A, Band 00420113).
+        result.effects.audio.insert(result.effects.audio.begin(),
+                                    Audio{AudioOperation::StopLoadingSting});
+        loading_sting_playing_=false;
+    }
     if(!result.effects.fatal_error&&!result.effects.save_and_unload&&
        !result.effects.next_outer_state&&shared_back){
         if(!result.effects.retain_original_global_movie_pixels) {
@@ -1397,6 +1497,12 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         }
         if(!shared_back_hover_)
             result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},456,50,2});
+        // The run cases that own a chooser set 0x51C32C on the back-button
+        // bit before anything else: Dino 0042B0B8, Maze 0042BDE7,
+        // Bob's Band 0042C70C, Golf 0042BB55 (Skate/Spud Maze do not).
+        if(shared_back_click&&(activity->id==ActivityId::Dinosaur||activity->id==ActivityId::Maze||
+                               activity->id==ActivityId::BobsBand||activity->id==ActivityId::Golf))
+            globals_.chooser_movie_skip_latch=true;
         if(shared_back_click&&!result.effects.open_yes_no_confirmation){
             if(activity->id==ActivityId::Fireworks&&drivers_[index]->shared_back_starts_replay()) {
                 result.effects.next_saved_state=static_cast<int>(game_flow::State::FireworksRun);
@@ -1500,6 +1606,10 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
         // Distinct return globals from original activity exit handlers:
         // 00409E00, 00424D10, 00423F40, 0041D4D0, 00415830,
         // 004182B0 and 004279F0. Do not overwrite with replay init state.
+        // UpdateGolfActivity (00415830) and UpdateMazeActivity (0041D4D0)
+        // set 0x51C32C on their own end-of-game paths.
+        if(activity->id==ActivityId::Golf||activity->id==ActivityId::Maze)
+            globals_.chooser_movie_skip_latch=true;
         switch(activity->id) {
         case ActivityId::Dinosaur: globals_.shared_movie_return_state=0x10; break;
         case ActivityId::SpudSkate:

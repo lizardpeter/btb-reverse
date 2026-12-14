@@ -33,3 +33,6 @@ venv/
 # Local/generated scratch
 analysis/local/
 tmp/
+
+# Local CMake build trees
+build/

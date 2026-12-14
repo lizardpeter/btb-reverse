@@ -162,6 +162,15 @@ enum class AudioOperation {
     ManagedSoundId,
     EnsureActivityLoop,
     StopActivityLoop,
+    // RunMainGameFlow case 1 (0042A572..0042A673): the one-shot welcome
+    // voice 0x12E and, once it has finished, one follow-up chosen by the
+    // number of named profiles (Audio::named_profiles).
+    RetailProfileIntroduction,
+    // BeginLoadingCursorAnimation (00407960) loops the shared
+    // data\sound\sting_1_out.wav CSound (0x0051C2B8) while an activity
+    // initializes; each activity stops it on its first update.
+    StartLoadingSting,
+    StopLoadingSting,
 };
 struct Audio {
     AudioOperation operation{};
@@ -170,6 +179,11 @@ struct Audio {
     int priority{};
     int arbitration_class{};
     bool input_interruptible{};
+    int named_profiles{};
+    // StartBackingTrack only: RunMainGameFlow's menu music (entername.wav,
+    // actselectintro.wav) is CSound_Play(0,0) - once; PlayActivityMusicByIndex
+    // uses CSound_Play(0,1) - DSBPLAY_LOOPING.
+    bool play_once{};
 };
 struct ProgressMutation {
     progress::Slot slot{};
@@ -185,6 +199,16 @@ inline constexpr std::array<int,5> kProfileGateSoundIds{{
 
 enum class CapturedUnderlay { Help, GlobalMovie, Modal };
 
+// The retail game calls PlayManagedSoundById/StopAllManagedSounds in the
+// middle of its frame logic, and CSound_GetFreeBuffer's rand() draws land
+// between the game's own draws. Drivers that interleave rand() with voices
+// submit those calls here as they happen; the host plans them at once.
+class ImmediateAudio {
+public:
+    virtual ~ImmediateAudio() = default;
+    virtual void emit(const Audio& request) = 0;
+};
+
 struct ActivityFrameInput {
     int pointer_x{};
     int pointer_y{};
@@ -193,6 +217,10 @@ struct ActivityFrameInput {
     // Actual 80-slot DirectSound observations resolved through the original
     // sound-ID reverse map, in kProfileGateSoundIds order.
     std::array<bool,kProfileGateSoundIds.size()> profile_sound_playing{};
+    // Sound-manager enable byte +0x7FB (ID 0x12F) before this frame: set
+    // until the profile-screen welcome follow-up has been queued. While set,
+    // 0042E110 ignores clicks on the five signs.
+    bool profile_introduction_pending{};
     bool backing_track_playing{true};
     bool confirmation_resolved{};
     bool confirmation_yes{};
@@ -234,6 +262,13 @@ struct ActivityFrameInput {
     // Original Squirrel Lofty speech IDs 633..638. Absent only for
     // source-only fixtures; production fills this from DirectSound.
     std::optional<std::array<bool,6>> squirrel_lofty_voice_playing{};
+    ImmediateAudio* immediate_audio{};
+    // This tick's click pulse came from Space, not the mouse button.
+    bool keyboard_click_pulse{};
+    // Spud Maze's IsSoundIdPlaying queries: 0x2D0..0x2D5.
+    std::optional<std::array<bool,6>> spud_voice_playing{};
+    // Pets Corner's IsSoundIdPlaying queries: the grumbles 0x331..0x339.
+    std::optional<std::array<bool,9>> herding_grumble_playing{};
     // Original DAT_0044DE0C; supplied by the physical Win32 host.
     // Source fixtures default to the fullscreen branch.
     bool original_windowed_display{};
@@ -248,6 +283,9 @@ struct ActivityFrameInput {
 };
 
 struct ActivityFrameOutput {
+    // Explicit EnableInputProcessing/DisableInputProcessing (00408440/50)
+    // calls inside an activity that does not enable input every frame.
+    std::optional<bool> input_processing_gate{};
     std::vector<Draw> draws{};
     std::vector<Audio> audio{};
     std::vector<ProgressMutation> progress_writes{};
@@ -306,6 +344,8 @@ public:
     // retail 0x51C2E4. Reconfigure before each original setup instead
     // of caching the wrong Dino/Spud/Adventure bitmap across sessions.
     virtual void configure_menu_state(const RetailMenuState&) {}
+    // Chooser setups only: whether 0x51C314 was set (startup movie opened).
+    virtual void arm_chooser_intro(bool) noexcept {}
     [[nodiscard]] virtual bool initialize(
         const progress::Record& current_profile,
         progress::FinaleGate& finale_gate,
@@ -323,6 +363,9 @@ public:
     virtual void configure_menu_state(const RetailMenuState&) noexcept {}
     // Some original initializers branch on the live DAT_0044DE0C value.
     virtual void configure_display_mode(bool) noexcept {}
+    // The frame input current when the original initializer runs (its
+    // GetSystemTime and cursor reads).
+    virtual void observe_init_input(const ActivityFrameInput&) noexcept {}
     [[nodiscard]] virtual bool initialize(
         int player_index, std::string& error) = 0;
     [[nodiscard]] virtual ActivityFrameOutput advance(
@@ -352,7 +395,11 @@ struct GameGlobals {
     int shared_movie_return_state{-1}; // independent 0x00446CE8
     RetailMenuState menu{};
     std::int32_t retained_herding_difficulty{}; // 0x51C340
-    bool spud_skate_start_latch{}; // 0x51C32C
+    // 0x51C32C. Read only by the four chooser setups (0042ACC1, 0042B15F,
+    // 0042B7A6, 0042C384): clear means play the activity's startup Bink
+    // (and then the chooser's intro voice); set means skip both. Written by
+    // every route that leaves for/returns from a chooser-backed activity.
+    bool chooser_movie_skip_latch{};
     int ui_context{};
     bool input_pulse{};
 };
@@ -402,6 +449,9 @@ struct GameFrame {
 class GameRoot {
 public:
     [[nodiscard]] const GameGlobals& globals() const noexcept { return globals_; }
+    // Retail global 0x0043ED14, read by PollDirectInputAndUpdateState after
+    // the game-flow update to decide whether a click plays Data\ui\click.wav.
+    [[nodiscard]] bool input_processing_gate() const noexcept { return input_processing_gate_; }
     [[nodiscard]] GameGlobals& globals() noexcept { return globals_; }
 
     void install(ActivityId id, std::unique_ptr<ActivityDriver> driver);
@@ -512,6 +562,9 @@ private:
     std::size_t startup_video_index_{};
     bool startup_video_opened_{};
     bool profile_intro_music_pending_{};
+    bool input_processing_gate_{true};  // 0x0043ED14, InitializeDirectInput sets 1
+    bool loading_sting_playing_{};
+    void update_input_processing_gate(const GameFrame& frame) noexcept;
 };
 
 } // namespace btb::full_game

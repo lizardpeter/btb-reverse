@@ -89,8 +89,8 @@ static machine animation rectangles
            "musicbob1.txt");
 
     ActivityFrameInput select_roleys_short{};
-    select_roleys_short.pointer_x = 245;
-    select_roleys_short.pointer_y = 295;
+    select_roleys_short.pointer_x = 275;
+    select_roleys_short.pointer_y = 272;   // +5 lands in 259 264 319 290
     select_roleys_short.click_pulse = true;
     auto palette = game.advance(select_roleys_short);
     assert(palette.kind == FrameKind::ActivityUpdated);

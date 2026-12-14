@@ -1,3 +1,4 @@
+#include "retail_sound_catalog_rows.hpp"
 #include "btb/full_game_effect_pipeline.hpp"
 
 #include <cassert>
@@ -21,7 +22,7 @@ int main() {
                   std::ios::binary) << "original";
 
     GameEffectPipeline pipeline{OriginalAssetResolver{root}};
-    std::istringstream list("MP_BOB_01.wav 510\n");
+    std::istringstream list(btb::test::positional_catalog("MP_BOB_01.wav 510\n"));
     const auto catalog = pipeline.load_sound_catalog(list);
     assert(catalog.success);
     assert(pipeline.audio().manager().filename_by_sound_id[510]

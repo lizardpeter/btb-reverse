@@ -1,4 +1,5 @@
 #include "btb/full_game_front_end.hpp"
+#include "btb/retail_crt_random.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -134,8 +135,9 @@ void append_generic_ui_difficulty_art(
     for(std::size_t i=0;i<records.size();++i) {
         const auto& row=records[i];
         if(row.target_state_or_action!=-2-difficulty||row.hover_frame_count<=0)continue;
+        // 00428816..00428845: BltFast at the record's first pair (+0x570/+0x574).
         add_ui_art(draws,animation_path(row.hover_bitmap_base,
-            runtime[i].hover_animation_frame),row.secondary_x,row.secondary_y);
+            runtime[i].hover_animation_frame),row.x,row.y);
     }
 }
 
@@ -171,6 +173,24 @@ void append_generic_ui_art(
     }
 }
 
+std::shared_ptr<GenericUiRuntimeTable> seed_generic_ui_runtime(
+    const GenericUiCatalog& catalog, std::uint32_t startup_time) {
+    auto table = std::make_shared<GenericUiRuntimeTable>();
+    retail::OriginalRetailRandom startup;
+    startup.seed(startup_time);
+    table->screens.reserve(catalog.replacements.size());
+    for (const auto& screen : catalog.replacements) {
+        auto& rows = table->screens.emplace_back();
+        rows.reserve(screen.records.size());
+        for (const auto& record : screen.records) {
+            // 00407270: rand() only for rows with more than one hover voice.
+            const int draw = front_end::available_hover_sound_count(record) > 1 ? startup.next_rand() : 0;
+            rows.push_back(front_end::initialize_replacement_runtime(record, draw));
+        }
+    }
+    return table;
+}
+
 bool ActivitySelectDriver::initialize(
     const progress::Record& record,
     progress::FinaleGate& finale_gate,
@@ -203,6 +223,19 @@ bool ActivitySelectDriver::initialize(
             front_end::initialize_replacement_runtime(
                 records[i], initial_random_draws_[i]));
     }
+    if (shared_runtime_) {
+        auto& table = shared_runtime_->screens.at(kSelectIndex);
+        if (table.size() != records.size()) {
+            error = "shared Activity Select runtime table is malformed";
+            initialized_ = false;
+            return false;
+        }
+        for (auto& row : table) {
+            row.hover_animation_delay = front_end::kGenericUiHoverAnimationDelay;
+            row.secondary_animation_frame = 0;
+        }
+        replacement_runtime_ = table;
+    }
     initialized_ = true;
     error.clear();
     return true;
@@ -213,7 +246,7 @@ void ActivitySelectDriver::synchronize_finale_gate(
     ui_state_.fireworks_finale_locked = gate.locked;
 }
 
-ActivityFrameOutput ActivitySelectDriver::advance(
+ActivityFrameOutput ActivitySelectDriver::advance_frame(
     const ActivityFrameInput& input) {
 
     ActivityFrameOutput out;

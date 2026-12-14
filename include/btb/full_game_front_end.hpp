@@ -7,6 +7,7 @@
 
 #include <array>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -26,6 +27,20 @@ struct GenericUiCatalog {
         const std::filesystem::path& loaddata_directory);
     [[nodiscard]] bool validate(std::string& error) const;
 };
+
+// The retail replacement-record runtime fields live in one global table
+// (0x00494570...) for the whole session. LoadUiHotAreaReplacements (00407100)
+// seeds each multi-voice row's hover index with rand()%count once, in file
+// order, from the stream WinMain seeds with time(NULL) just before
+// (004027E1) and reseeds with GetTickCount() right after (004027FB).
+// LoadGenericUIScreenResources (00429150) only resets the hover delay to 8
+// and the secondary frame to 0 on each screen visit; the hover index and
+// hover frame persist across visits.
+struct GenericUiRuntimeTable {
+    std::vector<std::vector<front_end::ReplacementRuntimeState>> screens{};
+};
+[[nodiscard]] std::shared_ptr<GenericUiRuntimeTable> seed_generic_ui_runtime(
+    const GenericUiCatalog& catalog, std::uint32_t startup_time);
 
 [[nodiscard]] std::optional<std::size_t> activity_select_hit(
     const front_end::HotAreaScreen& screen,
@@ -84,7 +99,11 @@ public:
         progress::FinaleGate gate) noexcept override;
 
     [[nodiscard]] ActivityFrameOutput advance(
-        const ActivityFrameInput& input) override;
+        const ActivityFrameInput& input) override {
+        auto out=advance_frame(input);
+        if(shared_runtime_&&initialized_)shared_runtime_->screens.at(1)=replacement_runtime_;
+        return out;
+    }
 
     // The original bitmap name table is independent of UI hit-area indices.
     // This is the activity-select background source index chosen by retail
@@ -108,6 +127,14 @@ private:
     GenericUiCatalog catalog_{};
     std::vector<int> initial_random_draws_{};
     std::vector<front_end::ReplacementRuntimeState> replacement_runtime_{};
+    std::shared_ptr<GenericUiRuntimeTable> shared_runtime_{};
+    [[nodiscard]] ActivityFrameOutput advance_frame(const ActivityFrameInput& input);
+public:
+    // Use the session-wide retail record table instead of per-visit state.
+    void use_shared_runtime(std::shared_ptr<GenericUiRuntimeTable> table) noexcept {
+        shared_runtime_=std::move(table);
+    }
+private:
     front_end::GenericUiRuntimeState ui_state_{};
     bool initialized_{};
     int secondary_delay_{};

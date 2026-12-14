@@ -687,6 +687,9 @@ target_link_libraries(btb_full_game_audio_source PUBLIC btb_sound_manager)
 add_executable(btb_full_game_audio_source_tests ${BTB_ROOT}/tests/full_game_audio_source_test.cpp)
 target_link_libraries(btb_full_game_audio_source_tests PRIVATE btb_full_game_audio_source)
 add_test(NAME full_game_audio_source COMMAND btb_full_game_audio_source_tests)
+add_executable(btb_profile_introduction_voice_tests ${BTB_ROOT}/tests/profile_introduction_voice_test.cpp)
+target_link_libraries(btb_profile_introduction_voice_tests PRIVATE btb_full_game_audio_source)
+add_test(NAME profile_introduction_voice COMMAND btb_profile_introduction_voice_tests)
 
 
 # Compile and test the real source-level 68-state, ten-activity GameRoot and
@@ -1150,25 +1153,25 @@ add_library(btb_recompiled_core STATIC
     ${BTB_ROOT}/src/full_game_resources.cpp
     ${BTB_ROOT}/src/full_game_bobs_band.cpp
     ${BTB_ROOT}/src/full_game_golf.cpp
+    ${BTB_ROOT}/src/golf_retail.cpp
     ${BTB_ROOT}/src/full_game_maze.cpp
+    ${BTB_ROOT}/src/maze_retail.cpp
     ${BTB_ROOT}/src/full_game_spud_maze.cpp
-    ${BTB_ROOT}/src/spud_maze_pilchard_native.cpp
+    ${BTB_ROOT}/src/spud_maze_retail.cpp
     ${BTB_ROOT}/src/full_game_squirrel.cpp
     ${BTB_ROOT}/src/full_game_spud_skate.cpp
     ${BTB_ROOT}/src/full_game_dino.cpp
     ${BTB_ROOT}/src/full_game_profile_screen_native.cpp
     ${BTB_ROOT}/src/golf_activity.cpp
     ${BTB_ROOT}/src/full_game_herding.cpp
-    ${BTB_ROOT}/src/full_game_herding_event_simulation.cpp
-    ${BTB_ROOT}/src/herding_native_pickles_motion.cpp
-    ${BTB_ROOT}/src/herding_behavior_bridge.cpp
-    ${BTB_ROOT}/src/full_game_herding_presentation.cpp
+    ${BTB_ROOT}/src/herding_retail.cpp
     ${BTB_ROOT}/src/full_game_front_end.cpp
     ${BTB_ROOT}/src/full_game_generic_ui.cpp
     ${BTB_ROOT}/src/full_game_startup_movies.cpp
     ${BTB_ROOT}/src/full_game_walkthrough_catalog.cpp
     ${BTB_ROOT}/src/full_game_ui_bitmaps.cpp
     ${BTB_ROOT}/src/full_game_pregame_resources.cpp
+    ${BTB_ROOT}/src/full_game_retail_setup.cpp
     ${BTB_ROOT}/src/bobs_band.cpp
     ${BTB_ROOT}/src/bobs_band_activity.cpp
     ${BTB_ROOT}/src/bobs_band_data.cpp
@@ -1339,39 +1342,18 @@ btb_require_cpp26(btb_maze_package_pickup_source_tests PRIVATE)
 add_test(NAME maze_package_pickup_source
     COMMAND btb_maze_package_pickup_source_tests)
 
-# Real native source Spud Maze initialization, five-screen graph, repair
-# population, bitmap presentation, countdown and no-fake-win teardown.
-# Source-backed Pilchard collision/hammer bridge linked to native game.
-add_executable(btb_spud_maze_pilchard_native_tests
-    ${BTB_ROOT}/tests/spud_maze_pilchard_native_test.cpp)
-target_link_libraries(btb_spud_maze_pilchard_native_tests PRIVATE
-    btb_recompiled_core)
-btb_require_cpp26(btb_spud_maze_pilchard_native_tests PRIVATE)
-add_test(NAME spud_maze_pilchard_native
-    COMMAND btb_spud_maze_pilchard_native_tests)
 
 # Rebased Squirrel gameplay and progression CI after Pilchard.
 # Native retail Pets Corner initializer, Farmer Pickles navigation and
 # source-owned (not fabricated) animal population and completion state.
-add_executable(btb_full_game_herding_firstpass_native_tests
-    ${BTB_ROOT}/tests/full_game_herding_firstpass_native_test.cpp)
-target_link_libraries(btb_full_game_herding_firstpass_native_tests PRIVATE
-    btb_recompiled_core)
-btb_require_cpp26(btb_full_game_herding_firstpass_native_tests PRIVATE)
-add_test(NAME full_game_herding_firstpass_native
-    COMMAND btb_full_game_herding_firstpass_native_tests)
 # Optional read-only installed-data playthrough, independent of hosted CI assets.
 add_executable(btb_retail_herding_playthrough EXCLUDE_FROM_ALL
     ${BTB_ROOT}/tools/native/retail_herding_playthrough.cpp)
 target_link_libraries(btb_retail_herding_playthrough PRIVATE btb_recompiled_core)
 btb_require_cpp26(btb_retail_herding_playthrough PRIVATE)
-set(BTB_HERDING_INTEGRATED_TARGETS btb_full_game_herding_firstpass_native_tests)
+set(BTB_HERDING_INTEGRATED_TARGETS)
 foreach(test_name IN ITEMS
-    full_game_herding_event_simulation_source
-    full_game_herding_retail_map_source
-    full_game_herding_presentation_source
     full_game_herding_source
-    herding_behavior_bridge_source
 )
     set(target_name btb_${test_name}_tests)
     add_executable(${target_name} ${BTB_ROOT}/tests/${test_name}_test.cpp)
@@ -1412,6 +1394,12 @@ btb_require_cpp26(btb_retail_bobs_band_playthrough PRIVATE)
 add_executable(btb_retail_fireworks_playthrough ${BTB_ROOT}/tools/native/retail_fireworks_playthrough.cpp)
 target_link_libraries(btb_retail_fireworks_playthrough PRIVATE btb_recompiled_core btb_bink32_recovered)
 btb_require_cpp26(btb_retail_fireworks_playthrough PRIVATE)
+# Headless reconstructed-game trace in the same shape as tools/retail_emu,
+# for frame-by-frame comparison with the original executable.
+add_executable(btb_headless_game_trace ${BTB_ROOT}/tools/native/headless_game_trace.cpp)
+target_link_libraries(btb_headless_game_trace PRIVATE btb_recompiled_core btb_bink32_recovered)
+btb_require_cpp26(btb_headless_game_trace PRIVATE)
+
 add_executable(btb_retail_park_playthrough ${BTB_ROOT}/tools/native/retail_park_playthrough.cpp)
 target_link_libraries(btb_retail_park_playthrough PRIVATE btb_recompiled_core)
 btb_require_cpp26(btb_retail_park_playthrough PRIVATE)

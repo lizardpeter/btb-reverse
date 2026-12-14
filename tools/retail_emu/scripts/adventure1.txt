@@ -1,0 +1,57 @@
+# New player, then adventure1 from the activity select into play.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 4000
+wait 6000
+mark activity-select
+move 268 62
+wait 500
+click
+wait 2500
+wait 20000
+mark step1
+move 176 291
+wait 500
+click
+wait 2500
+wait 20000
+mark step2
+move 455 407
+wait 500
+click
+# Anchor to the run state so in-game input lands on the same game frame.
+wait_state 33
+frames 150
+move 320 409
+frames 50
+click
+frames 600
+mark play-start
+move 300 250
+frames 80
+click
+frames 300
+mark play-click
+move 200 300
+frames 80
+click
+frames 500
+mark play-later

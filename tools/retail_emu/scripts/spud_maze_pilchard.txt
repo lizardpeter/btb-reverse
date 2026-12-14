@@ -1,0 +1,101 @@
+# New player, Spud Maze (Easy) walked as in spud_skate.txt, then left running until
+# Pilchard spawns, roams, speaks and wanders off again.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 4000
+wait 6000
+mark activity-select
+move 100 115
+wait 500
+click
+wait 2500
+wait 20000
+mark step1
+move 176 291
+wait 500
+click
+wait 2500
+wait 20000
+mark step2
+move 455 407
+wait 500
+click
+# Anchor to the run state so in-game input lands on the same game frame.
+wait_state 59
+wait 1500
+move 320 409
+wait 500
+click
+wait 6000
+mark play-start
+move 300 250
+wait 800
+click
+wait 3000
+mark play-click
+move 200 300
+wait 800
+click
+wait 5000
+mark play-later
+# Walk the maze with the arrow keys (0x25 left, 0x26 up, 0x27 right, 0x28 down).
+hold 0x27
+wait 3000
+release 0x27
+mark walk-right
+hold 0x26
+wait 2500
+release 0x26
+mark walk-up
+hold 0x27
+wait 6000
+release 0x27
+mark walk-right2
+hold 0x28
+wait 2500
+release 0x28
+key 0x20
+wait 4000
+mark walk-down
+hold 0x27
+wait 8000
+release 0x27
+mark far-right
+hold 0x25
+wait 9000
+release 0x25
+hold 0x26
+wait 3000
+release 0x26
+mark back-left
+wait 5000
+frames 600
+mark roam-1
+frames 600
+mark roam-2
+frames 600
+mark roam-3
+frames 600
+mark roam-4
+frames 600
+mark roam-5
+frames 600
+mark roam-6

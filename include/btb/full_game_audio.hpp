@@ -1,5 +1,7 @@
 #pragma once
 
+#include "btb/retail_crt_random.hpp"
+
 #include "btb/full_game_runtime.hpp"
 #include "btb/sound_manager.hpp"
 
@@ -15,7 +17,8 @@
 namespace btb::full_game {
 
 // The retail SoundManager constructor (0x00402B00) reads
-// Data/sound/binklist.txt as filename, numeric-ID pairs. Sound IDs and
+// Data/sound/binklist.txt as filename, number pairs. A sound ID is the row
+// position; the listed number is stored but never used for playback. IDs and
 // filename bytes are independent of the 80 simultaneously acquired slots.
 // The installed game also ships a shorter loaddata/binklist.txt variant.
 struct CatalogEntry {
@@ -55,6 +58,11 @@ enum class SoundEffectKind {
     PlayDirectSample,
     EnsureActivityLoopWav,
     StopActivityLoopWav,
+    // PollDirectInputAndUpdateState's shared Data\ui\click.wav CSound
+    // (0x004FBF8C), played with CSound_Play(0,0) on a new click.
+    PlayUiClick,
+    LoopLoadingSting,   // CSound_Reset + CSound_Play(0,1) on 0x0051C2B8
+    StopLoadingSting,   // CSound_Stop on 0x0051C2B8
 };
 
 struct SoundEffect {
@@ -62,6 +70,7 @@ struct SoundEffect {
     int slot{-1};
     int sound_id{-1};
     std::string filename{};
+    bool play_once{};  // StartBackingWav: no DSBPLAY_LOOPING
 };
 
 struct AudioFramePlan {
@@ -103,10 +112,17 @@ public:
     [[nodiscard]] const sound::RetailSoundManager32& manager() const noexcept {
         return manager_;
     }
+    // CSound_GetFreeBuffer (004042F0) draws rand()%buffers whenever every
+    // buffer of the CSound is already playing; managed voices have one
+    // buffer, so the second Play of a fresh voice consumes one draw.
+    void set_original_random(retail::OriginalRetailRandom* random) noexcept { random_=random; }
 
     [[nodiscard]] AudioFramePlan plan(
         const std::vector<Audio>& requests,
         ManagedSoundObservation observed);
+    // One request against a running observation (what plan() does per item).
+    void plan_into(AudioFramePlan& frame, ManagedSoundObservation& observed,
+                   const Audio& request);
 
     // Original 0x00401000 PlayHelpVoice: optional StopAllManagedSounds,
     // then PlayManagedSoundById(sound_id, priority 50, arbitration class 2).
@@ -152,6 +168,12 @@ public:
 private:
     void populate_retail_filename_records() noexcept;
     [[nodiscard]] std::string sound_file(int sound_id) const;
+    retail::OriginalRetailRandom* random_{};
+    // Exact PlayManagedSoundById planning; false if the ID is not catalogued.
+    bool play_managed(AudioFramePlan& frame, ManagedSoundObservation& observed,
+                      std::int32_t sound_id, std::int32_t priority,
+                      std::int32_t arbitration_class, bool input_interruptible);
+    void mark_interruptible_by_id(std::int32_t sound_id) noexcept;
 
     std::int32_t deferred_park_voice_id_{-1};
     std::int32_t deferred_park_context_{};

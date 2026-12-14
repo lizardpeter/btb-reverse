@@ -111,7 +111,7 @@ void initialize_spud_maze(InitState& s,IO& io){
   for(std::size_t i=0;i<spud_maze::kRepairPointCounts[screen];++i,++sprite)
    register_surface(s,io,0x005141ecU+static_cast<U32>(sprite*4),io.repair_sprite_path(screen,i),true);
  }
- s.repair_seed=static_cast<I32>(io.next_original_rand()%4+1);
+ s.repair_seed=static_cast<I32>(io.next_original_rand()&3);  // 00420B9E: no +1
  const auto repair=spud_maze::select_repair_damage(static_cast<spud_maze::Difficulty>(s.difficulty),s.repair_seed);
  s.damaged=repair.damaged;s.repairs_remaining=repair.repairs_remaining;
  s.player_count=repair.repairs_remaining;

@@ -12,12 +12,15 @@ bool needs_asset(SoundEffectKind kind) noexcept {
     case SoundEffectKind::StartBackingWav:
     case SoundEffectKind::EnsureActivityLoopWav:
     case SoundEffectKind::PlayDirectSample:
+    case SoundEffectKind::PlayUiClick:
+    case SoundEffectKind::LoopLoadingSting:
         return true;
     case SoundEffectKind::StopRewindManagedSlot:
     case SoundEffectKind::ReleaseManagedSlot:
     case SoundEffectKind::PlayManagedSlot:
     case SoundEffectKind::StopActivityLoopWav:
     case SoundEffectKind::StopBackingWav:
+    case SoundEffectKind::StopLoadingSting:
         return false;
     }
     return false;

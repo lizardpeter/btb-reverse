@@ -17,28 +17,6 @@ int main() {
     using namespace btb::full_game;
     namespace fs = std::filesystem;
 
-    // Exact executable animation tables: every actor/reaction pair
-    // consumes precisely one random draw at the idle boundary.
-    for(std::size_t actor=0;actor<2;++actor)for(int variant=0;variant<2;++variant) {
-        btb::golf::SpectatorAnimation a{19,1,-1};
-        int calls=0;
-        auto next=[&]{++calls;return variant;};
-        btb::golf::advance_spectator_animation(a,actor,true,next);
-        assert(a.frame==btb::golf::kSpectatorReactionStart[actor][variant]);
-        assert(a.reaction==variant && calls==1);
-        const int ticks=(btb::golf::kSpectatorReactionEnd[actor][variant]-a.frame)*5;
-        for(int i=0;i<ticks;++i)
-            btb::golf::advance_spectator_animation(a,actor,true,next);
-        assert(a.frame==0 && a.reaction==-2 && calls==1);
-        for(int i=0;i<100;++i)
-            btb::golf::advance_spectator_animation(a,actor,true,next);
-        assert(a.frame==0 && calls==1);
-    }
-    static_assert(btb::golf::bob_aim_row(0)==44);
-    static_assert(btb::golf::bob_aim_row(60)==14);
-    static_assert(btb::golf::bob_aim_row(87)==0);
-    static_assert(btb::golf::bob_aim_row(88)==0);
-
     const auto root = fs::temp_directory_path() /
                       "btb_golf_full_game_source_test";
     fs::remove_all(root);
@@ -89,293 +67,143 @@ data\subgamegolf\wendy.bmp
 // Comments)";
     }
 
+    // ---- InitializeGolfActivity (004145F0) and the first frame.
     GameRoot game;
     assert(game.select_profile(0));
     auto golf = std::make_unique<GolfDriver>(root,1);
     GolfDriver* handle = golf.get();
     game.install(ActivityId::Golf, std::move(golf));
     game.set_outer_state(btb::game_flow::State::GolfInit);
-
     auto step = game.advance({});
     assert(step.kind == FrameKind::ActivityInitialized);
     assert(game.globals().dispatcher.current_state == 0x37);
-    assert(handle->round());
-    assert(handle->round()->attempts_remaining() == 5);
+    const auto& g = handle->state();
+    assert(handle->loaded() && g.shots == 5 && g.aim == 60 && g.phase == 0);
+    // The ball sits at Bob plus the file's offset less (2, 5).
+    assert(g.ball_x == 187.0f && g.ball_y == 330.0f);
+    assert(handle->tables()->bob_w == 133 && handle->tables()->bob_h == 174);
 
-    step = game.advance({});
+    step = game.advance({.pointer_x=196});
     assert(step.kind == FrameKind::ActivityUpdated);
-    // Retail DrawGolfActivity draws five toolbar balls, physical ball
-    // and shadow BMPs, then the authored course/characters, not merely
-    // eight neutral backdrop/actor sprites.
-    assert(step.effects.draws.size()==16);
-    assert(step.effects.draws[0].source_asset=="Data\\SubGameGolf\\golfbg.bmp");
-    const auto& digit=step.effects.draws[1];
-    assert(digit.source_asset=="Data\\SubGameGolf\\golfnumbers.bmp");
-    assert(digit.color_keyed && digit.x==535 && digit.y==426);
-    assert(digit.source_rectangle->left==135 && digit.source_rectangle->right==150);
-    assert(digit.source_rectangle->bottom==32);
-    assert(step.effects.draws[2].source_asset=="Data\\SubGameGolf\\toolbar ball.bmp");
-    assert(step.effects.draws[2].color_keyed && step.effects.draws[2].x==373);
-    assert(step.effects.draws[6].x==453);
-    assert(step.effects.draws[7].source_asset=="Data\\SubGameGolf\\marker.bmp");
-    assert(step.effects.draws[8].source_asset=="Data\\SubGameGolf\\shadow.bmp");
-    assert(step.effects.draws[8].x==191 && step.effects.draws[8].y==338);
-    assert(step.effects.draws[9].source_asset=="Data\\SubGameGolf\\golfballstop.bmp");
-    assert(step.effects.draws[9].x==187 && step.effects.draws[9].y==330);
-    assert(step.effects.draws[10].source_asset==handle->round()->data().bob_sprite_path);
-    assert(step.effects.draws[10].source_rectangle->top==14*174); // initial aim is 60
-    assert(step.effects.draws[11].source_rectangle->left==1);
-    assert(step.effects.draws[13].source_asset=="data\\subgamegolf\\flag.bmp");
-    assert(step.effects.draws[13].source_rectangle->left==0);
-    assert(step.effects.draws[15].source_asset=="data\\subgamegolf\\clown.bmp");
-    assert(step.effects.audio.size()==2);
-    assert(step.effects.audio[0].source_asset=="Data/music/golf.wav");
-    assert(step.effects.audio[1].sound_id==123 && step.effects.audio[1].input_interruptible);
-    for(int i=0;i<3;++i)step=game.advance({.managed_sound_playing=true});
-    assert(step.effects.draws[13].source_rectangle->left==22);
-    assert(step.effects.audio.empty());
-    assert(step.effects.progress_writes.empty());
+    const auto& d = step.effects.draws;
+    // golfbg, the ones digit, five toolbar balls, marker, shadow, ball,
+    // Bob, two spectators and three course objects; all colour keyed.
+    assert(d.size() == 16);
+    for (const auto& draw : d) assert(draw.color_keyed);
+    assert(d[0].source_asset == "Data\\SubGameGolf\\golfbg.bmp");
+    assert(d[1].source_asset == "Data\\SubGameGolf\\golfnumbers.bmp");
+    assert(d[1].x == 535 && d[1].y == 426);
+    // 0x004437E8: the 0 cell is the last column, 31 px high.
+    assert(d[1].source_rectangle->left == 135 && d[1].source_rectangle->right == 150);
+    assert(d[1].source_rectangle->bottom == 31);
+    assert(d[2].source_asset == "Data\\SubGameGolf\\toolbar ball.bmp" && d[2].x == 373);
+    assert(d[6].x == 453);
+    assert(d[7].source_asset == "Data\\SubGameGolf\\marker.bmp");
+    assert(d[8].source_asset == "Data\\SubGameGolf\\shadow.bmp" && d[8].x == 191 && d[8].y == 338);
+    assert(d[9].source_asset == "Data\\SubGameGolf\\golfballstop.bmp" && d[9].x == 187 && d[9].y == 330);
+    assert(d[10].source_asset == handle->tables()->bob_path);
+    assert(d[10].source_rectangle->top == 14*174);   // aim 60: row 44 - 30
+    assert(d[11].source_rectangle->left == 1);       // the first spectator's 1 px inset
+    assert(d[13].source_asset == "data\\subgamegolf\\flag.bmp");
+    assert(d[15].source_asset == "data\\subgamegolf\\clown.bmp");
+    // The draw runs before the gameplay step: the aim follows the cursor now.
+    assert(g.aim == 88 - 196/7);
+    // Retail: each activity update first stops the loading sting.
+    auto audio = step.effects.audio;
+    assert(audio.front().operation == AudioOperation::StopLoadingSting);
+    audio.erase(audio.begin());
+    assert(audio.size() == 2);
+    assert(audio[0].operation == AudioOperation::StartBackingTrack);
+    assert(audio[0].source_asset == "Data/music/golf.wav");
+    assert(audio[1].sound_id == 0x7B && audio[1].input_interruptible);
+    // Only the flag animates while idle, one frame every four ticks.
+    for (int i = 0; i < 3; ++i) step = game.advance({.pointer_x=196,.managed_sound_playing=true});
+    assert(step.effects.draws[13].source_rectangle->left == 99);
+    assert(step.effects.draws[14].source_rectangle->left == 0);
+    for (const auto& a : step.effects.audio) assert(a.operation != AudioOperation::ManagedSoundId);
+    // Once the bank drains: the second intro line, also interruptible.
+    step = game.advance({.pointer_x=196});
+    bool second = false;
+    for (const auto& a : step.effects.audio) second |= a.sound_id == 0x65 && a.input_interruptible;
+    assert(second && g.intro_stage == 2);
 
-    for (int shot=0; shot<5; ++shot) {
-        if (shot == 0) {
-            // Original printed manual: click/Space selects angle, second
-            // click/Space locks power. No invented pointer-to-angle mapping.
-            step = game.advance({.click_pulse=true});
-        } else {
-            handle->queue_control({.accept_aim=true});
-            step = game.advance({});
-        }
-        assert(handle->round()->state() == btb::golf::RoundState::PowerMeter);
-        if (shot == 0) {
-            // Medium speed 4 x 30 ticks = power 120. Original shaderless
-            // DirectDraw crop is floor(120*257/1000)=30px at x83 y416.
-            for(int charge=0;charge<31;++charge)
-                step=game.advance({});
-            assert(handle->round()->state()==btb::golf::RoundState::PowerMeter);
-            const auto& bar=step.effects.draws.back();
-            assert(bar.source_asset=="Data\\SubGameGolf\\powerbar.bmp");
-            assert(bar.x==83 && bar.y==416);
-            assert(bar.source_rectangle);
-            assert(bar.source_rectangle->right==30);
-            assert(bar.source_rectangle->bottom==53);
-            step = game.advance({.click_pulse=true});
-        } else {
-            handle->queue_control({.accept_power=true});
-            step = game.advance({});
-        }
-        step = game.advance({}); // launch -> swing delay
-        assert(handle->round()->state() ==
-               btb::golf::RoundState::SwingAnimationDelay);
+    // ---- Aiming (00415080 state 0): 88 - x/7, then one step by key.
+    step = game.advance({.pointer_x=616});
+    assert(g.aim == 0);
+    step = game.advance({.pointer_x=616,.directional_input_bits=0x02});
+    assert(g.aim == 0);
+    step = game.advance({.pointer_x=350,.directional_input_bits=0x02});
+    assert(g.aim == 37);
+    step = game.advance({.pointer_x=0,.directional_input_bits=0x01});
+    assert(g.aim == 88);
 
-        // The native input/animation layer explicitly reports completion.
-        handle->queue_control({.swing_animation_finished=true});
+    // ---- Five shots. The power bar starts on the button-up edge and
+    // locks on the next press; Bob's swing is 8 frames of 9 ticks.
+    const int flight_before = g.flight_counter;
+    for (int shot = 0; shot < 5; ++shot) {
+        step = game.advance({.pointer_x=210,.pointer_release_pulse=true});
+        assert(g.phase == 1 && g.aim == 58);
+        if (shot == 0) {
+            // Medium adds 4 a frame: after 31 frames the bar is drawn
+            // for power 120, floor(120*257/1000) = 30 px at (83, 416).
+            for (int charge = 0; charge < 31; ++charge) step = game.advance({});
+            const auto& bar = step.effects.draws.back();
+            assert(bar.source_asset == "Data\\SubGameGolf\\powerbar.bmp");
+            assert(bar.x == 83 && bar.y == 416);
+            assert(bar.source_rectangle->right == 30 && bar.source_rectangle->bottom == 53);
+        } else {
+            for (int charge = 0; charge < 60 + shot * 20; ++charge) step = game.advance({});
+        }
+        step = game.advance({.click_pulse=true});
+        assert(g.phase == 2);
         step = game.advance({});
-        assert(handle->round()->state() == btb::golf::RoundState::BallFlight);
-
-        int flight_frames=0;
-        while (handle->round()->state() == btb::golf::RoundState::BallFlight &&
-               flight_frames++ < 200) {
-            step = game.advance({});
-        }
-        assert(flight_frames < 200);
-        step = game.advance({}); // landing -> feedback
-        assert(handle->round()->state() ==
-               btb::golf::RoundState::ScoreAndFeedback);
-        step = game.advance({}); // once-per-shot managed voice
-        assert(step.effects.audio.size() == 1);
-        assert(step.effects.audio[0].operation ==
-               AudioOperation::ManagedSoundId);
-
-        assert(handle->round()->state()==btb::golf::RoundState::ResetNextAttempt);
-        step=game.advance({.managed_sound_playing=true});
-        if(shot==4) {
-            assert(handle->round()->finished());
-            step=game.advance({.managed_sound_playing=true});
-            assert(!step.effects.save_and_unload);
-            step=game.advance({});
-        }
-        if (shot < 4) {
-            assert(step.effects.progress_writes.empty());
-            assert(handle->round());
-        }
+        assert(g.phase == 99);
+        int swing = 0;
+        while (g.phase == 99) { step = game.advance({}); ++swing; }
+        assert(swing == 72 && g.phase == 3);
+        int flight = 0;
+        while (g.phase == 3) { step = game.advance({}); assert(++flight < 2000); }
+        assert(g.phase == 4);
+        step = game.advance({});
+        assert(g.phase == 5);
+        step = game.advance({});
+        int voice = -1;
+        for (const auto& a : step.effects.audio)
+            if (a.operation == AudioOperation::ManagedSoundId) voice = a.sound_id;
+        assert(voice >= 0x66 && voice <= 0x87);
+        assert(g.phase == 6);
+        step = game.advance({.managed_sound_playing=true});
+        assert(g.phase == 0 && g.shots == 4 - shot);
+        assert(g.ball_x == 187.0f && g.ball_y == 330.0f);
+        assert(step.effects.progress_writes.empty());
     }
-
-    // Fifth completed shot writes retail progress slot 62, persists through
-    // the owning GameRoot record and changes outer state to Play Again.
-    assert(step.kind == FrameKind::ActivityUpdated);
+    assert(g.flight_counter > flight_before);
+    // No shots left: the screen stays up while the last voice plays.
+    step = game.advance({.managed_sound_playing=true});
+    assert(!step.effects.save_and_unload && !step.effects.draws.empty());
+    step = game.advance({});
+    // Every finished game sets Golf's completion (0x0051B5C8).
     assert(step.effects.save_and_unload);
-    assert(step.replay_preparation);
-    assert(step.replay_preparation->voice_sound_id == 573);
-    assert(game.globals().menu.replay_active_latch);
-    assert(step.effects.audio.size() >= 2);
-    assert(step.effects.audio[step.effects.audio.size()-2].operation ==
-           AudioOperation::StopManagedSounds);
-    assert(step.effects.audio.back().sound_id == 573);
-    assert(step.effects.audio.back().input_interruptible);
+    assert(step.replay_preparation && step.replay_preparation->voice_sound_id == 573);
     assert(step.effects.progress_writes.size() == 1);
-    assert(step.effects.progress_writes[0].slot ==
-           btb::progress::Slot::Golf);
+    assert(step.effects.progress_writes[0].slot == btb::progress::Slot::Golf);
     assert(game.globals().player_progress[0].get(btb::progress::Slot::Golf) == 1);
     assert(game.globals().dispatcher.current_state == 0x3C);
     assert(game.globals().dispatcher.saved_state == 0x36);
     assert(game.globals().menu.replay_class == 1);
-    assert(!handle->round()); // released once, never duplicated
+    assert(!handle->loaded());
 
-    // Original 0x3F replay difficulty action -32 writes value 2 into
-    // global 0x51C284, then re-enters saved Golf init state 0x36.
-    game.globals().menu.variant_selection_origin =
-        btb::game_flow::State::PlayAgainDifficultyUpdate;
+    // ---- Replay at Hard: 0x3F writes 2 into 0x0051C284 and re-enters
+    // 0x36. The flight counter 0x0050AF08 is never reset.
+    const int counter = g.flight_counter;
+    game.globals().menu.variant_selection_origin = btb::game_flow::State::PlayAgainDifficultyUpdate;
     game.globals().menu.source_variant = 2;
     game.set_outer_state(btb::game_flow::State::GolfInit);
     auto again = game.advance({});
     assert(again.kind == FrameKind::ActivityInitialized);
-    assert(handle->round());
-    assert(handle->round()->difficulty() == 2);
-    assert(handle->round()->attempts_remaining() == 5);
+    assert(handle->loaded() && g.difficulty == 2 && g.shots == 5 && g.score == 0);
+    assert(g.flight_counter == counter);
     std::string error;
     assert(game.unload_current(error));
-
-    // Host-integrated real Golf path: no test-only queue_control calls.
-    // Original input confirms angle and power, state 99 completes after
-    // 8 * 9 ticks, and finished DirectSound feedback unlocks the next shot.
-    GameRoot native;
-    assert(native.select_profile(4));
-    auto source_driver=std::make_unique<GolfDriver>(root,0);
-    auto* live=source_driver.get();
-    native.install(ActivityId::Golf,std::move(source_driver));
-    native.set_outer_state(btb::game_flow::State::GolfInit);
-    step=native.advance({});
-    assert(step.kind==FrameKind::ActivityInitialized);
-    // Mouse X maps through the retail 88 - (x/7) aiming equation.
-    step=native.advance({.pointer_x=616});
-    assert(step.effects.draws[10].source_rectangle->top==14*174);
-    assert(live->round()->state()==btb::golf::RoundState::Aim);
-    step=native.advance({.pointer_x=0});
-    assert(step.effects.draws[10].source_rectangle->top==44*174);
-    assert(step.effects.audio.size()==1 && step.effects.audio[0].sound_id==101);
-    assert(step.kind==FrameKind::ActivityUpdated);
-    step=native.advance({.pointer_x=0,.directional_input_bits=0x02});
-    assert(step.effects.draws[10].source_rectangle->top==0);
-    // Aim is now 87, then the UI returns to mouse-originated aim at 616.
-    assert(live->round()->state()==btb::golf::RoundState::Aim);
-
-    for(int shot=0;shot<5;++shot) {
-        step=native.advance({.pointer_x=616,.click_pulse=true});
-        assert(live->round()->state()==btb::golf::RoundState::PowerMeter);
-        step=native.advance({.pointer_x=616,.click_pulse=true});
-        assert(live->round()->state()==btb::golf::RoundState::LaunchSetup);
-        step=native.advance({});
-        assert(live->round()->state()==btb::golf::RoundState::SwingAnimationDelay);
-        for(int ticks=0;ticks<71;++ticks) {
-            step=native.advance({});
-            assert(live->round()->state()==btb::golf::RoundState::SwingAnimationDelay);
-            for(const auto& draw:step.effects.draws)if(draw.source_asset==live->round()->data().bob_sprite_path){
-                assert(draw.source_rectangle->left==ticks/9*133);
-                assert(draw.source_rectangle->right<=2128);
-            }
-        }
-        step=native.advance({});
-        assert(live->round()->state()==btb::golf::RoundState::BallFlight);
-        int physics_frames=0;
-        while(live->round()->state()==btb::golf::RoundState::BallFlight &&
-              physics_frames++<300)
-            step=native.advance({});
-        assert(physics_frames<300);
-        step=native.advance({}); // ResolveLanding -> ScoreAndFeedback
-        assert(live->round()->state()==btb::golf::RoundState::ScoreAndFeedback);
-        step=native.advance({}); // managed voice submitted
-        assert(!step.effects.audio.empty());
-        assert(step.effects.audio[0].operation==AudioOperation::ManagedSoundId);
-        assert(live->round()->state()==btb::golf::RoundState::ResetNextAttempt);
-        step=native.advance({.managed_sound_playing=true});
-        if(shot<4) {
-            assert(live->round()->state()==btb::golf::RoundState::Aim);
-            assert(!step.effects.save_and_unload);
-        } else {
-            assert(live->round()->finished());
-            for(int tick=0;tick<3;++tick) {
-                step=native.advance({.managed_sound_playing=true});
-                assert(!step.effects.save_and_unload);
-                assert(!step.effects.draws.empty());
-            }
-            step=native.advance({.managed_sound_playing=false});
-        }
-    }
-    assert(step.kind==FrameKind::ActivityUpdated);
-    assert(step.effects.progress_writes.size()==1);
-    assert(step.effects.progress_writes[0].slot==
-           btb::progress::Slot::Golf);
-    assert(native.globals().player_progress[4].get(
-        btb::progress::Slot::Golf)==1);
-    assert(native.globals().dispatcher.current_state==0x3c);
-    assert(live->round()==nullptr);
-
-    // Controlled target location: first ground contact overlaps the flag.
-    // This fixture changes geometry only, not the source-backed mechanics.
-    std::string fixture;
-    {
-        std::ifstream in(root/"golfdata.txt");
-        fixture.assign(std::istreambuf_iterator<char>(in),{});
-    }
-    const auto pos=fixture.find("330 178");
-    assert(pos!=std::string::npos);
-    fixture.replace(pos,7,"154 170");
-    {std::ofstream file(root/"golfdata.txt");file<<fixture;}
-    GolfDriver hit_driver(root,0);
-    assert(hit_driver.initialize(0,error));
-    auto effects=hit_driver.advance({.pointer_x=616,.click_pulse=true});
-    effects=hit_driver.advance({.pointer_x=616,.click_pulse=true});
-    effects=hit_driver.advance({});
-    hit_driver.queue_control({.swing_animation_finished=true});
-    effects=hit_driver.advance({});
-    for(int i=0;i<200 && hit_driver.round()->state()==btb::golf::RoundState::BallFlight;++i)
-        effects=hit_driver.advance({});
-    assert(hit_driver.round()->state()==btb::golf::RoundState::ResolveLanding);
-    effects=hit_driver.advance({});
-    const auto flag_hit=[](const ActivityFrameOutput& out)->const decltype(out.draws)::value_type*{
-        for(const auto& draw:out.draws)
-            if(draw.source_asset=="Data\\SubGameGolf\\flag01.bmp")return &draw;
-        return nullptr;
-    };
-    assert(!flag_hit(effects)); // resolution happens after this draw
-    effects=hit_driver.advance({.managed_sound_playing=true});
-    const auto* first_hit=flag_hit(effects);
-    assert(first_hit && first_hit->x==119 && first_hit->y==172);
-    assert(first_hit->source_rectangle->left==0 && first_hit->source_rectangle->right==198);
-    for(int i=0;i<4;++i)effects=hit_driver.advance({.managed_sound_playing=true});
-    const auto* next_hit=flag_hit(effects);
-    assert(next_hit && next_hit->source_rectangle->left==198);
-    effects=hit_driver.advance({});
-    effects=hit_driver.advance({});
-    assert(hit_driver.round()->state()==btb::golf::RoundState::Aim);
-    assert(flag_hit(effects)); // persists through attempt reset
-    effects=hit_driver.advance({.pointer_x=616,.click_pulse=true});
-    assert(flag_hit(effects)); // confirmation frame still draws old state
-    effects=hit_driver.advance({});
-    assert(!flag_hit(effects)); // next frame sees cleared previous hit
-    assert(hit_driver.unload(error));
-
-    // Live host windowed cadence is passed all the way to the round,
-    // and DAT_0050AF08 persists across native activity replay.
-    GolfDriver windowed(root,0);
-    assert(windowed.initialize(0,error));
-    effects=windowed.advance({.pointer_x=616,.click_pulse=true,.original_windowed_display=true});
-    effects=windowed.advance({.click_pulse=true,.original_windowed_display=true});
-    effects=windowed.advance({.original_windowed_display=true});
-    for(int i=0;i<72;++i)
-        effects=windowed.advance({.original_windowed_display=true});
-    assert(windowed.round()->state()==btb::golf::RoundState::BallFlight);
-    const auto before=windowed.round()->ball();
-    for(int i=0;i<10;++i) {
-        const auto old=windowed.round()->ball();
-        effects=windowed.advance({.original_windowed_display=true});
-        assert(windowed.round()->flight_counter()==static_cast<unsigned>(i+1));
-        if(i==0)assert(windowed.round()->ball().speed==old.speed);
-        else assert(windowed.round()->ball().speed<old.speed);
-    }
-    assert(windowed.round()->ball().position.x>before.position.x);
-    assert(windowed.unload(error)&&windowed.initialize(0,error));
-    assert(windowed.round()->flight_counter()==10);
-    assert(windowed.unload(error));
     fs::remove_all(root);
 }

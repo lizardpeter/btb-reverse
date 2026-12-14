@@ -20,6 +20,8 @@ struct PhysicalFrameObservation {
     bool global_movie_finished{};
     // Absent only for stateless/source-only test devices.
     std::optional<bool> backing_track_playing{};
+    // CSound_IsSoundPlaying on the shared click sound (0x004FBF8C).
+    bool ui_click_playing{};
 };
 
 enum class PhysicalPresentationStage {

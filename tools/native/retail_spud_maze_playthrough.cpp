@@ -9,20 +9,22 @@
 namespace {
 using namespace btb::retail_probe;
 using Key=std::pair<int,int>;
-using Player=btb::original_motion4::Player;
+namespace sm=btb::spud_maze_retail;
 constexpr int keys[]{4,2,8,1};
 
-const btb::maze::Node& node(const Player& player,Key key) {
-    for(const auto& n:player.graphs.at(key.first).nodes)
-        if(n.id==key.second)return n;
-    throw std::runtime_error("invalid diagnostic Spud Maze node");
+const sm::Node& node(const sm::Tables& t,Key key) {
+    if(key.first<0||key.first>=sm::kScreens||key.second<0||key.second>=sm::kNodesPerScreen||
+       !t.defined[std::size_t(key.first)][std::size_t(key.second)])
+        throw std::runtime_error("invalid diagnostic Spud Maze node");
+    return t.nodes[std::size_t(key.first)][std::size_t(key.second)];
 }
 
 // Find a reachable directed track segment near a damaged tile or the
 // dropped hammer. Actual collision and repairs remain in the game.
 int choose_direction(const fg::SpudMazeDriver& game) {
-    const auto& player=*game.bob();
-    const Key start{player.screen,player.node};
+    const auto& player=game.state();
+    const auto& tables=*game.tables();
+    const Key start{player.screen,player.bob_node};
     std::map<Key,double> distance;
     std::map<Key,int> first;
     using Entry=std::pair<double,Key>;
@@ -31,7 +33,7 @@ int choose_direction(const fg::SpudMazeDriver& game) {
     while(!pending.empty()) {
         const auto [cost,key]=pending.top();pending.pop();
         if(cost!=distance.at(key))continue;
-        const auto& from=node(player,key);
+        const auto& from=node(tables,key);
         const auto offer=[&](Key next,double edge,int direction) {
             const auto candidate=cost+edge;
             if(!distance.contains(next)||candidate<distance.at(next)) {
@@ -42,26 +44,27 @@ int choose_direction(const fg::SpudMazeDriver& game) {
         };
         for(int i=0;i<4;++i)if(from.links[i]>=0) {
             const Key next{key.first,from.links[i]};
-            const auto& to=node(player,next);
-            offer(next,std::hypot(double(from.retail_position.x-to.retail_position.x),
-                                  double(from.retail_position.y-to.retail_position.y)),keys[i]);
+            const auto& to=node(tables,next);
+            offer(next,std::hypot(double(from.x-to.x),double(from.y-to.y)),keys[i]);
         }
         // At an arrival portal Bob is already displaced inward. A return
         // through that portal requires a real corridor traversal, not a
         // zero-input graph edge. Other portals use the source pair IDs.
-        if(key!=start&&(from.node_type&0x480))offer({key.first-1,from.id-2},10,0);
-        else if(key!=start&&(from.node_type&0x900))offer({key.first+1,from.id+2},10,0);
+        if(key!=start&&(from.type&0x480))offer({key.first-1,key.second-2},10,0);
+        else if(key!=start&&(from.type&0x900))offer({key.first+1,key.second+2},10,0);
     }
     double best=std::numeric_limits<double>::infinity();
     int direction=0;
     const auto target=[&](int screen,double x,double y,bool hammer) {
-        for(const auto& from:player.graphs.at(screen).nodes) {
-            const Key key{screen,from.id};
+        for(int id=0;id<sm::kNodesPerScreen;++id) {
+            if(!tables.defined[std::size_t(screen)][std::size_t(id)])continue;
+            const auto& from=tables.nodes[std::size_t(screen)][std::size_t(id)];
+            const Key key{screen,id};
             if(!distance.contains(key))continue;
             for(int i=0;i<4;++i)if(from.links[i]>=0) {
-                const auto& to=node(player,{screen,from.links[i]});
-                const double dx=to.retail_position.x-from.retail_position.x;
-                const double dy=to.retail_position.y-from.retail_position.y;
+                const auto& to=node(tables,{screen,from.links[i]});
+                const double dx=to.x-from.x;
+                const double dy=to.y-from.y;
                 const double length=std::hypot(dx,dy);
                 if(length==0)continue;
                 const int candidate=key==start?keys[i]:first.at(key);
@@ -69,16 +72,16 @@ int choose_direction(const fg::SpudMazeDriver& game) {
                 // Sample the original corridor, not just its junctions:
                 // repair centers are generally BETWEEN graph nodes.
                 for(double u=0;u<=1;u+=1.0/std::max(1.,length/2)) {
-                    const double xx=from.retail_position.x+dx*u;
-                    const double yy=from.retail_position.y+dy*u;
+                    const double xx=from.x+dx*u;
+                    const double yy=from.y+dy*u;
                     const double gap=std::hypot(xx-x,yy-y);
                     const bool eligible=hammer?(std::abs(xx-x)<18&&yy>352):
                                                (std::abs(xx-x)<12&&gap<36);
                     if(!eligible)continue;
                     double cost=distance.at(key)+u*length+gap*.2;
                     if(key==start) {
-                        const double projection=((player.x-from.retail_position.x)*dx+
-                            (player.y-from.retail_position.y)*dy)/(length*length);
+                        const double projection=((player.bob_x-from.x)*dx+
+                            (player.bob_y-from.y)*dy)/(length*length);
                         if(u+0.02<projection)continue;
                         cost=std::max(0.,(u-projection)*length)+gap*.2;
                     }
@@ -87,13 +90,15 @@ int choose_direction(const fg::SpudMazeDriver& game) {
             }
         }
     };
-    if(!player.repair_tool_engaged) {
-        const auto& hammer=game.hammer_state().hammer;
-        target(hammer.screen,hammer.x,375,true);
+    if(!player.hammer_held) {
+        target(player.hammer_screen,player.hammer_x+20,375,true);
     } else {
         for(int screen=0;screen<5;++screen)
-            for(const auto& repair:player.repairs[screen])if(repair.counter>0)
-                target(screen,repair.x+repair.width/2,repair.y+repair.height+20,false);
+            for(int i=0;i<sm::kRepairCounts[std::size_t(screen)];++i)
+                if(player.spot_state[std::size_t(screen)][std::size_t(i)]>0) {
+                    const auto& r=tables.spots[std::size_t(screen)][std::size_t(i)];
+                    target(screen,r.x+r.width/2,r.y+r.height+20,false);
+                }
     }
     return direction;
 }
@@ -110,29 +115,33 @@ void play(const fs::path& root,int difficulty,bool windowed,unsigned seed) {
     game.set_outer_state(State::SpudMazeInit);
     check(game.advance({.original_windowed_display=windowed}).kind==fg::FrameKind::ActivityInitialized,
           "Spud Maze initialization failed");
-    const int total=live->remaining_repairs();
+    const int total=live->state().remaining;
     int remaining=total,direction=0,last_screen=-1,last_node=-1,observed_screen=-1;
     unsigned portals=0,drops=0,recoveries=0;
     bool hammer=true;
     for(int tick=0;tick<30000;++tick) {
-        const auto* player=live->bob();check(player!=nullptr,"Spud Maze unloaded early");
+        check(live->loaded(),"Spud Maze unloaded early");
+        const auto* player=&live->state();
+        const auto& tables=*live->tables();
         if(observed_screen>=0&&observed_screen!=player->screen)++portals;
         observed_screen=player->screen;
-        if(hammer!=player->repair_tool_engaged) {
+        if(hammer!=(player->hammer_held!=0)) {
             if(hammer)++drops;else ++recoveries;
-            hammer=player->repair_tool_engaged;
+            hammer=player->hammer_held!=0;
         }
         // Stay on the current axis until the next captured junction,
         // even if the hammer is knocked away midway along a corridor.
-        if(!player->hazard_lock&&!player->transition&&
-            (player->screen!=last_screen||player->node!=last_node||!direction)) {
-            direction=choose_direction(*live);last_screen=player->screen;last_node=player->node;
+        if(!player->repairing&&!player->sliding&&
+            (player->screen!=last_screen||player->bob_node!=last_node||!direction)) {
+            direction=choose_direction(*live);last_screen=player->screen;last_node=player->bob_node;
         }
         bool click=false;
-        for(const auto& repair:player->repairs[player->screen]) {
-            const int dx=int(player->x)-repair.x-repair.width/2;
-            const int dy=int(player->y)-repair.y-repair.height-20;
-            if(repair.counter>0&&player->repair_tool_engaged&&std::abs(dx)<14&&
+        const auto s=std::size_t(player->screen);
+        for(int i=0;i<sm::kRepairCounts[s];++i) {
+            const auto& repair=tables.spots[s][std::size_t(i)];
+            const int dx=int(player->bob_x)-repair.x-repair.width/2;
+            const int dy=int(player->bob_y)-repair.y-repair.height-20;
+            if(player->spot_state[s][std::size_t(i)]>0&&player->hammer_held&&std::abs(dx)<14&&
                 std::hypot(double(dx),double(dy))<39)click=true;
         }
         fg::ActivityFrameInput input{};
@@ -146,14 +155,14 @@ void play(const fs::path& root,int difficulty,bool windowed,unsigned seed) {
         audit.observe(step.effects);voices.observe(step.effects);
         if(step.effects.save_and_unload) {
             check(remaining==0,"Spud Maze timed out with outstanding repairs");
-            check(!live->bob(),"Spud Maze did not unload");
+            check(!live->loaded(),"Spud Maze did not unload");
             completion(game,step.effects,Slot::SpudMaze,State::SpudMazeInit,profile);
             std::cout<<"spud_maze difficulty="<<difficulty<<" windowed="<<windowed
                      <<" seed="<<seed<<" repaired="<<total<<" portals="<<portals
                      <<" hammer_drops="<<drops<<" hammer_recoveries="<<recoveries;
             audit.report();return;
         }
-        remaining=live->remaining_repairs();
+        remaining=live->state().remaining;
     }
     throw std::runtime_error("Spud Maze diagnostic exhausted frame budget");
 }

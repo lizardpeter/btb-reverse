@@ -1,264 +1,157 @@
+// Pets Corner port (herding_retail) and its runtime adapter (HerdingDriver).
+// The herd.txt used here is a small synthetic layout written by the test,
+// not original data; the retail run is checked by tools/retail_emu.
 #include "btb/full_game_herding.hpp"
+#include "btb/herding_retail.hpp"
 
 #include <cassert>
 #include <filesystem>
 #include <fstream>
-#include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace {
-namespace fs=std::filesystem;
-namespace h=btb::herding;
+namespace fs = std::filesystem;
+namespace hr = btb::herding_retail;
 using namespace btb::full_game;
 
-class KnownEntityProvider final : public HerdingSimulationProvider {
-public:
-    int expected_animals{};
-    int undelivered{};
-    bool fail_next{};
-    int updates{};
-    int unloads{};
-    h::PicklesKeyboardMotion last_motion{};
+struct Play { int id, priority, sound_class; bool interruptible; };
 
-    bool initialize(const h::Data& file,int difficulty,
-                    std::string& error) override {
-        if (file.setup_positions[3] != h::Vec2i{478,471} ||
-            file.coordinate_groups.size()!=4) {
-            error="original herd.txt layout mismatch";
-            return false;
-        }
-        expected_animals=h::initial_undelivered_animal_count(difficulty);
-        undelivered=expected_animals;
-        error.clear();
-        return true;
+class RecordingHost final : public hr::Host {
+public:
+    unsigned seed = 1;
+    std::vector<Play> plays;
+    int music_starts = 0;
+    bool playing = false;
+    int rand() override { seed = seed * 214013u + 2531011u; return int((seed >> 16) & 0x7FFF); }
+    void blt_fast(hr::Surface, int, int, const std::optional<std::array<int, 4>>&, bool) override {}
+    void blit_clipped(hr::Surface, int, int, const std::optional<std::array<int, 4>>&) override {}
+    void play(int id, int priority, int sound_class, bool interruptible) override {
+        plays.push_back({id, priority, sound_class, interruptible});
     }
-    bool advance(const ActivityFrameInput&,
-                 const h::PicklesKeyboardMotion& motion,
-                 HerdingScene& scene,int& remaining,
-                 std::vector<Audio>& source_audio_events,
-                 std::string& error) override {
-        ++updates;
-        last_motion=motion;
-        if (fail_next) {
-            error="original AI provider reported navigation failure";
-            return false;
-        }
-        scene={};
-        h::RetailEntityRecord32 pickles{};
-        pickles.entity_id=0;
-        pickles.type=static_cast<int>(h::EntityType::FarmerPickles);
-        pickles.x=478;pickles.y=471;
-        pickles.direction=2;
-        pickles.animation_frame=0;
-        pickles.source_bottom=128;
-        scene.entities.push_back(pickles);
-        h::RetailEntityRecord32 sheep{};
-        sheep.entity_id=1;
-        sheep.type=static_cast<int>(h::EntityType::Sheep);
-        sheep.x=550;sheep.y=480;
-        sheep.source_bottom=103;
-        sheep.direction=2;
-        sheep.animation_frame=6;
-        scene.entities.push_back(sheep);
-        remaining=undelivered;
-        if (updates==2) {
-            source_audio_events.push_back({
-                AudioOperation::ManagedSoundId,{},589,50,1
-            }); // original sheep attraction line
-        }
-        error.clear();
-        return true;
-    }
-    bool unload(std::string& error) override {
-        ++unloads;
-        error.clear();
-        return true;
-    }
+    bool any_playing() override { return playing; }
+    bool id_playing(int) override { return false; }
+    void start_activity_music() override { ++music_starts; }
 };
 
-void write_retail_herd(const fs::path& root) {
-    fs::create_directories(root);
-    std::ofstream file(root/"herd.txt");
-    file << R"(719 266
-527 114
-376 170
-478 471
-93 324
-100 120
-44 99 202 99 353 279 461 263 530 299 966 181 966 166 966 235 1086 349 1257 405
-1257 900 44 900
--1 -1
-450 360 600 179 886 139 1028 304 755 360 -1 -1
-30 500 500 500 500 500 1200 500 1200 850 30 850 -1 -1
-92 324 -1 -1
-)";
+// Pairs 0..5 (pair 3 is Pickles), then fence, patrol and the region animals
+// are held inside (a step outside is undone until it is back in), each
+// ended by -1 -1, then the flee point.
+const char* kHerd =
+    "10 10 20 20 30 30 478 471 40 40 50 50\n"
+    "100 200 900 200 900 700 100 700 -1 -1\n"
+    "300 600 320 640 -1 -1\n"
+    "0 0 1400 0 1400 1000 0 1000 -1 -1\n"
+    "1200 90\n";
+
+void test_points_and_initialize() {
+    const auto points = hr::load_points("1 2 3 4");
+    assert(points.size() == 3);
+    assert(points[2].x == -1 && points[2].y == -1);
+
+    const auto herd = hr::load_points(kHerd);
+    hr::State g;
+    g.mouse_mode = 0;        // 00419600 leaves this (and most of the block) alone
+    g.follower_index = 7;
+    RecordingHost host;
+    hr::initialize(g, herd, host, 1, false);
+
+    assert(g.mouse_mode == 0 && g.follower_index == 7);
+    assert(g.left == 12);                     // (Medium + 3) of each animal
+    assert(g.count == 1 + 12 + 5 + 1);        // Pickles, animals, cab/trailers/gates, Scruffty
+    assert(g.e[0].type == hr::Pickles && g.e[0].x == 478 && g.e[0].y == 471);
+    assert(g.e[1].type == hr::SheepType && g.e[1].x == 600 && g.e[1].y == 0x226);
+    assert(g.e[2].x == 750);
+    assert(g.e[5].type == hr::RabbitType && g.e[9].type == hr::DuckType);
+    const auto& dog = g.e[std::size_t(g.count - 1)];
+    assert(dog.type == hr::Dog && dog.x == 300 && dog.y == 600);
+    assert(g.fence.size() == 4 && g.fence[0].x == 100 - 0x40 && g.fence[0].y == 200 - 100);
+    assert(g.patrol_count == 2 && g.keep_out.size() == 4);
+    assert(g.flee_point.x == 1200 && g.flee_point.y == 90);
+    assert(g.startup_pending == 1 && g.bag == -1);
+
+    // 0x0044DE0C: windowed play forces Easy, which has no Scruffty.
+    hr::State w;
+    hr::initialize(w, herd, host, 2, true);
+    assert(w.difficulty == 0 && w.left == 9 && w.count == 1 + 9 + 5);
 }
+
+void test_update() {
+    const auto herd = hr::load_points(kHerd);
+    hr::State g;
+    RecordingHost host;
+    hr::initialize(g, herd, host, 0, false);
+
+    // First frame: music 6 and the interruptible intro voice 0x245, once.
+    g.mouse_mode = 0;
+    hr::Input in{};
+    assert(hr::update_activity(g, host, in) == hr::Frame::Continue);
+    assert(host.music_starts == 1);
+    assert(host.plays.size() == 1);
+    assert(host.plays[0].id == 0x245 && host.plays[0].priority == 0x5A &&
+           host.plays[0].sound_class == 1 && host.plays[0].interruptible);
+    assert(hr::update_activity(g, host, in) == hr::Frame::Continue);
+    int intros = 0;
+    for (const auto& p : host.plays) intros += p.id == 0x245;
+    assert(host.music_starts == 1 && intros == 1);
+
+    // Keyboard steering (0x004FBE5C bit 2 is right): 1.5 px per frame.
+    in.keys = 2;
+    const float start = g.e[0].fx;
+    hr::update_activity(g, host, in);
+    assert(g.e[0].input == 2);
+    assert(g.e[0].fx == start + 1.5f);
+
+    // Every animal penned: one of the two closing voices once the mixer is
+    // quiet, then the activity ends when that voice drains.
+    in.keys = 0;
+    g.left = 0;
+    host.playing = true;
+    assert(hr::update_activity(g, host, in) == hr::Frame::Continue);
+    assert(g.end_stage == 0);
+    host.playing = false;
+    const auto before = host.plays.size();
+    assert(hr::update_activity(g, host, in) == hr::Frame::Continue);
+    assert(host.plays.size() == before + 1);
+    assert(host.plays.back().id == 0x257 || host.plays.back().id == 0x258);
+    assert(g.end_stage == 1);
+    assert(hr::update_activity(g, host, in) == hr::Frame::Finished);
 }
+
+void test_driver() {
+    HerdingDriver missing(fs::path{}, 0);
+    std::string error;
+    assert(!missing.initialize(0, error));
+    assert(error.find("herd.txt") != std::string::npos);
+
+    const auto dir = fs::temp_directory_path() / "btb_herding_source_test";
+    fs::create_directories(dir);
+    std::ofstream(dir / "herd.txt", std::ios::binary) << kHerd;
+
+    HerdingDriver driver(dir, 1);
+    assert(driver.initialize(0, error));
+    assert(driver.initialized() && driver.state().left == 12);
+    std::string again;
+    assert(!driver.initialize(0, again));
+
+    ActivityFrameInput input{};
+    input.pointer_x = 320;
+    input.pointer_y = 240;
+    const auto out = driver.advance(input);
+    bool intro = false;
+    for (const auto& a : out.audio)
+        if (a.operation == AudioOperation::ManagedSoundId && a.sound_id == 0x245) intro = true;
+    assert(intro);
+    assert(!out.next_outer_state);
+    assert(driver.unload(error) && !driver.initialized());
+    fs::remove_all(dir);
+}
+
+}  // namespace
 
 int main() {
-    using namespace btb::full_game;
-    using btb::game_flow::State;
-    const auto root=fs::temp_directory_path()/
-        "btb_full_game_herding_source";
-    fs::remove_all(root);
-    write_retail_herd(root);
-
-    GameRoot game;
-    assert(game.select_profile(0));
-    auto source=std::make_unique<KnownEntityProvider>();
-    auto* provider=source.get();
-    auto adapter=std::make_unique<HerdingDriver>(
-        root,std::move(source),0);
-    auto* handle=adapter.get();
-    // Native -4 on original 0x0D instruction screen means Hard.
-    RetailMenuState menu{};
-    menu.variant_selection_origin=State::HerdingPregameUpdate;
-    menu.source_variant=2;
-    adapter->configure_menu_state(menu);
-    game.install(ActivityId::Herding,std::move(adapter));
-
-    game.set_outer_state(State::HerdingInit);
-    auto frame=game.advance({});
-    assert(frame.kind==FrameKind::ActivityInitialized);
-    assert(handle->initialized());
-    assert(handle->difficulty()==2);
-    assert(provider->expected_animals==15);
-    assert(game.globals().dispatcher.current_state==0x0F);
-
-    frame=game.advance({.directional_input_bits=0x06});
-    assert(frame.kind==FrameKind::ActivityUpdated);
-    assert(provider->updates==1);
-    assert(provider->last_motion.movement_mask==
-           (h::PicklesMoveRight|h::PicklesMoveUp));
-    assert(provider->last_motion.delta_x==1.5f);
-    assert(provider->last_motion.delta_y==-1.5f);
-    assert(frame.effects.draws.size()==7); // bg, 2 entities, 3 bags, surround
-    assert(frame.effects.draws[0].source_asset ==
-           "Data\\SubGame1\\bk)1_revised_01.bmp");
-    assert(frame.effects.draws[0].destination_clip);
-    assert(frame.effects.audio.size()==2);
-    assert(frame.effects.audio[0].operation ==
-           AudioOperation::StartBackingTrack);
-    assert(frame.effects.audio[0].source_asset ==
-           "data\\music\\petscorner.wav");
-    assert(frame.effects.audio[1].sound_id==581);
-    assert(frame.effects.progress_writes.empty());
-
-    frame=game.advance({});
-    assert(frame.kind==FrameKind::ActivityUpdated);
-    assert(frame.effects.audio.size()==1);
-    assert(frame.effects.audio[0].sound_id==589); // AI owns this event
-
-    provider->undelivered=0;
-    frame=game.advance({.managed_sound_playing=true});
-    assert(frame.effects.audio.empty());
-    assert(handle->completion_stage()==0);
-
-    frame=game.advance({.random_value=1});
-    assert(handle->completion_stage()==1);
-    assert(frame.effects.audio.size()==1);
-    assert(frame.effects.audio[0].sound_id==600);
-    assert(frame.effects.audio[0].priority==0x5a);
-    assert(frame.effects.progress_writes.empty());
-
-    frame=game.advance({.managed_sound_playing=true});
-    assert(frame.effects.progress_writes.empty());
-    assert(handle->initialized());
-
-    frame=game.advance({});
-    assert(frame.kind==FrameKind::ActivityUpdated);
-    assert(frame.effects.save_and_unload);
-    assert(frame.effects.progress_writes.size()==1);
-    assert(frame.effects.progress_writes[0].slot ==
-           btb::progress::Slot::PetsCorner);
-    assert(game.globals().player_progress[0].get(
-               btb::progress::Slot::PetsCorner)==1);
-    assert(frame.effects.next_saved_state==0x0E);
-    assert(game.globals().dispatcher.saved_state==0x0E);
-    assert(game.globals().dispatcher.current_state==0x3C);
-    assert(frame.replay_preparation);
-    assert(frame.effects.audio.back().sound_id==573);
-    assert(provider->unloads==1);
-    assert(!handle->initialized());
-
-    // Provider errors must not advance the original 68-state dispatcher.
-    game.set_outer_state(State::HerdingInit);
-    assert(game.advance({}).kind==FrameKind::ActivityInitialized);
-    provider->fail_next=true;
-    frame=game.advance({});
-    assert(frame.kind==FrameKind::ActivityFailed);
-    assert(frame.error=="original AI provider reported navigation failure");
-    assert(game.globals().dispatcher.current_state==0x0F);
-    assert(frame.effects.draws.empty());
-    assert(game.unload_current(frame.error));
-
-    // The original final-speech sound uses ONE process-wide CRT
-    // draw, not ActivityFrameInput's synthetic default zero. Before
-    // the final real completion gate, no extra random is consumed.
-    {
-        btb::retail::OriginalRetailRandom original_rng{0x12345678u};
-        auto expected_rng=original_rng;
-        GameRoot terminal_game{};
-        assert(terminal_game.select_profile(0));
-        auto completion_source=std::make_unique<KnownEntityProvider>();
-        auto* completion_provider=completion_source.get();
-        auto terminal_driver=std::make_unique<HerdingDriver>(
-            root,std::move(completion_source),0,&original_rng);
-        auto* observed_driver=terminal_driver.get();
-        terminal_game.install(
-            ActivityId::Herding,std::move(terminal_driver));
-        terminal_game.set_outer_state(State::HerdingInit);
-        assert(terminal_game.advance({}).kind==
-               FrameKind::ActivityInitialized);
-        const auto init_rng=original_rng.state();
-        assert(init_rng==expected_rng.state());
-        auto waiting=terminal_game.advance({.random_value=1});
-        assert(waiting.kind==FrameKind::ActivityUpdated);
-        assert(original_rng.state()==init_rng);
-        completion_provider->undelivered=0;
-        waiting=terminal_game.advance({
-            .managed_sound_playing=true,.random_value=1});
-        assert(waiting.kind==FrameKind::ActivityUpdated);
-        assert(original_rng.state()==init_rng);
-        assert(observed_driver->completion_stage()==0);
-        const int expected_sound=599+(expected_rng.next_rand()&1);
-        auto final_line=terminal_game.advance({.random_value=1});
-        assert(final_line.kind==FrameKind::ActivityUpdated);
-        assert(original_rng.state()==expected_rng.state());
-        assert(observed_driver->completion_stage()==1);
-        assert(final_line.effects.audio.size()==1);
-        assert(final_line.effects.audio[0].sound_id==expected_sound);
-        assert(final_line.effects.audio[0].priority==0x5a);
-        assert(final_line.effects.audio[0].arbitration_class==1);
-        assert(final_line.effects.progress_writes.empty());
-        // The follow-up exit waits for speech, but does not call
-        // rand() a second time even after the voice stops.
-        waiting=terminal_game.advance({
-            .managed_sound_playing=true,.random_value=1});
-        assert(waiting.effects.progress_writes.empty());
-        assert(original_rng.state()==expected_rng.state());
-        auto finished=terminal_game.advance({.random_value=1});
-        assert(finished.effects.save_and_unload);
-        assert(original_rng.state()==expected_rng.state());
-        assert(terminal_game.globals().player_progress[0].get(
-            btb::progress::Slot::PetsCorner)==1);
-    }
-
-    {
-        GameRoot windowed;
-        assert(windowed.select_profile(0));
-        auto source=std::make_unique<KnownEntityProvider>();
-        auto* provider=source.get();
-        auto driver=std::make_unique<HerdingDriver>(root,std::move(source),2);
-        auto* live=driver.get();
-        windowed.install(ActivityId::Herding,std::move(driver));
-        windowed.set_outer_state(State::HerdingInit);
-        assert(windowed.advance({.original_windowed_display=true}).kind==FrameKind::ActivityInitialized);
-        assert(live->difficulty()==0);
-        assert(provider->expected_animals==h::initial_undelivered_animal_count(0));
-        // Display changes while playing do not rerun the initializer.
-        assert(windowed.advance({.original_windowed_display=false}).kind==FrameKind::ActivityUpdated);
-        assert(live->difficulty()==0);
-    }
-    fs::remove_all(root);
+    test_points_and_initialize();
+    test_update();
+    test_driver();
 }

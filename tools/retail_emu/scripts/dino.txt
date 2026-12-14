@@ -1,0 +1,49 @@
+# New player, then Dinosaur Discovery (raptor) from the chooser into play.
+# Skip the intro, create a player called BOB on the first sign, reach the activity select.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 6000
+mark activity-select
+move 190 385
+wait 500
+click
+wait_state 17
+wait 4000
+mark dino-chooser
+move 123 287
+wait 500
+click
+wait_state 19
+wait 3000
+mark dino-pregame
+move 455 407
+wait 500
+click
+wait_state 21
+wait 3000
+mark dino-start
+wait 5000
+mark dino-idle
+move 300 300
+wait 1000
+click
+wait 2000
+mark dino-click

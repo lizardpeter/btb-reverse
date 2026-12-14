@@ -84,6 +84,9 @@ NativeSessionFrame NativeGameSession::tick(
         return frame;
     }
 
+    if(effects_.reap_before_game(physical.managed,primary_input_pulse,secondary_input_pulse))
+        physical.any_managed_voice_playing=sound::any_managed_sound_playing(
+            effects_.audio().manager(),physical.managed.playing);
     input.managed_sound_playing = physical.any_managed_voice_playing;
     if(physical.backing_track_playing)input.backing_track_playing=*physical.backing_track_playing;
     // Profile selection uses IsSoundIdPlaying on particular IDs, not the
@@ -94,6 +97,8 @@ NativeSessionFrame NativeGameSession::tick(
             effects_.audio().manager(),kProfileGateSoundIds[i],
             physical.managed.playing);
     }
+    input.profile_introduction_pending=
+        effects_.audio().manager().sound_enabled[0x12F]!=0;
     for(std::size_t i=0;i<input.herding_animal_sound_playing.size();++i) {
         input.herding_animal_sound_playing[i]=sound::is_sound_id_playing(
             effects_.audio().manager(),0x331+static_cast<int>(i),
@@ -107,6 +112,14 @@ NativeSessionFrame NativeGameSession::tick(
     for(std::size_t i=0;i<input.squirrel_lofty_voice_playing->size();++i)
         (*input.squirrel_lofty_voice_playing)[i]=sound::is_sound_id_playing(
             effects_.audio().manager(),633+static_cast<int>(i),physical.managed.playing);
+    input.spud_voice_playing.emplace();
+    for(std::size_t i=0;i<input.spud_voice_playing->size();++i)
+        (*input.spud_voice_playing)[i]=sound::is_sound_id_playing(
+            effects_.audio().manager(),0x2D0+static_cast<int>(i),physical.managed.playing);
+    input.herding_grumble_playing.emplace();
+    for(std::size_t i=0;i<input.herding_grumble_playing->size();++i)
+        (*input.herding_grumble_playing)[i]=sound::is_sound_id_playing(
+            effects_.audio().manager(),0x331+static_cast<int>(i),physical.managed.playing);
     if(global_movie_paused_)physical.global_movie_finished=false;
     input.original_global_movie_finished = physical.global_movie_finished;
     input.original_global_movie_skip_pulse =
@@ -154,7 +167,19 @@ NativeSessionFrame NativeGameSession::tick(
     const bool replay_underlay=replay_screen&&root_.globals().menu.replay_active_latch;
     if(entry_state==S::SpudSkateInit)skate_snapshot_valid_=false;
 
+    const bool play_ui_click=primary_input_pulse&&!input.keyboard_click_pulse&&
+                             root_.input_processing_gate()&&
+                             !physical.ui_click_playing;
+    struct ImmediateSink final : ImmediateAudio {
+        explicit ImmediateSink(GameEffectPipeline& p) : pipeline(p) {}
+        void emit(const Audio& request) override { pipeline.emit_now(request); }
+        GameEffectPipeline& pipeline;
+    } immediate_sink{effects_};
+    effects_.set_original_random(input.original_random);
+    effects_.begin_game_audio(physical.managed);
+    input.immediate_audio = &immediate_sink;
     auto game = root_.advance(input);
+    input.immediate_audio = nullptr;
     frame.prepared.game = game;
 
     if (game.kind == FrameKind::FrontEndFailed ||
@@ -300,6 +325,7 @@ NativeSessionFrame NativeGameSession::tick(
         frame.walkthrough_closed = true;
     }
 
+    effects_.set_original_random(input.original_random);
     frame.prepared = effects_.prepare(
         std::move(game),physical.managed,
         primary_input_pulse,secondary_input_pulse);
@@ -346,12 +372,32 @@ NativeSessionFrame NativeGameSession::tick(
        !device_.set_original_volume(*frame.prepared.game.effects.original_volume_percent,error)){
         fail(frame,PhysicalPresentationStage::SubmitAudio,error);return frame;
     }
+    // PollDirectInputAndUpdateState (0040893F..00408965) detects the click
+    // after the previous game-flow update and plays the shared click.wav
+    // CSound unless it is still playing or input processing (0x0043ED14) is
+    // disabled; the game reacts to that click in the next update. The host
+    // samples the click at the start of this frame, so the click sound
+    // precedes this frame's game audio and uses the gate as left by the
+    // previous update.
+    if(play_ui_click) {
+        ResolvedSoundEffect click{{SoundEffectKind::PlayUiClick,-1,-1,"Data/ui/click.wav"},
+                                  effects_.assets().resolve("Data/ui/click.wav")};
+        if(!click.source->found()) {
+            fail(frame,PhysicalPresentationStage::AssetResolve,"original Data/ui/click.wav missing");
+            return frame;
+        }
+        if(!device_.apply_sound(click,error)) {
+            fail(frame,PhysicalPresentationStage::SubmitAudio,error);
+            return frame;
+        }
+    }
     for (const auto& command : frame.prepared.resources.sound) {
         if (!device_.apply_sound(command,error)) {
             fail(frame,PhysicalPresentationStage::SubmitAudio,error);
             return frame;
         }
     }
+
 
     // Global Bink modes 13/14 decode directly into the common display
     // surface during device.observe(). If the original dispatcher is

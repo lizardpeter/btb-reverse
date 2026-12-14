@@ -31,6 +31,21 @@ retail_pregame_global_intro_index(
     }
 }
 
+// The four chooser setups open their activity's startup movie from the same
+// catalog (0042A2C0: 0x493A70 Dino, 0x493B70 Spud, 0x493C70 Adventure,
+// 0x493F70 Music) unless 0x51C32C is set.
+[[nodiscard]] constexpr std::optional<int>
+retail_chooser_startup_movie_index(game_flow::State setup) noexcept {
+    using game_flow::State;
+    switch (setup) {
+    case State::DinoChooserSetup: return 1;
+    case State::SpudChooserSetup: return 2;
+    case State::AdventureChooserSetup: return 3;
+    case State::MusicChooserSetup: return 6;
+    default: return std::nullopt;
+    }
+}
+
 inline constexpr std::size_t kRetailVideoSequenceCapacity = 10;
 
 struct OriginalVideoSequenceEntry {

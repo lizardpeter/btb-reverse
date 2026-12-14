@@ -1,0 +1,26 @@
+# Skip the intro, create a player called BOB on the first sign, reach the activity select.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+mark profile-screen
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+mark name-popup
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+mark name-typed
+move 320 332
+wait 500
+click
+wait_state 5
+wait 4000
+mark activity-select

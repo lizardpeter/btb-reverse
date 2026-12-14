@@ -144,7 +144,7 @@ int main() {
             assert(easy.pregame_action->next_state == pregame.activity_init);
             assert(easy.pregame_action->skate_immediate_start ==
                 (pregame.update == State::SpudSkatePregameUpdate));
-            assert(root.globals().spud_skate_start_latch ==
+            assert(root.globals().chooser_movie_skip_latch ==
                 (pregame.update == State::SpudSkatePregameUpdate));
             assert(root.globals().dispatcher.current_state ==
                    static_cast<int>(pregame.activity_init));

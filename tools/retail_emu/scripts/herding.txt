@@ -1,0 +1,43 @@
+# New player, then Pets Corner (herding) into play.
+# Skip the intro, create a player called BOB on the first sign, reach the activity select.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 6000
+mark activity-select
+move 465 280
+wait 500
+click
+wait_state 13
+wait 3000
+mark herding-pregame
+move 455 407
+wait 500
+click
+wait_state 15
+frames 300
+mark herding-start
+frames 500
+mark herding-idle
+move 300 300
+frames 100
+click
+frames 200
+mark herding-click

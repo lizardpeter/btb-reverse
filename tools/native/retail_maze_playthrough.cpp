@@ -1,6 +1,6 @@
 // Read-only installed-map navigation, not a gameplay AI or a state override.
 #include "btb/full_game_maze.hpp"
-#include "btb/maze_package_pickup.hpp"
+#include "btb/maze_data.hpp"
 #include "retail_activity_audit.hpp"
 #include <cmath>
 #include <functional>
@@ -24,7 +24,7 @@ const maze::Node& node(const maze::Data& data,NodeKey key) {
 // choose a route towards a currently available package. The game itself
 // still performs normal movement, node/portal capture, pickup and AI.
 int choose_direction(const maze::Data& data,const fg::MazeDriver& game) {
-    const auto& player=*game.player();
+    const auto& player=game.state();
     const NodeKey start{player.screen,player.node};
     std::map<NodeKey,double> distance;
     std::map<NodeKey,int> first_direction;
@@ -58,14 +58,14 @@ int choose_direction(const maze::Data& data,const fg::MazeDriver& game) {
     }
     double best=std::numeric_limits<double>::infinity();
     int direction=0;
-    for(int screen=0;screen<3;++screen)for(const auto& slot:game.boxes().screens[screen]) {
-        if(slot.node_id<0)continue;
+    for(int screen=0;screen<3;++screen)for(const auto& slot:player.slots[std::size_t(screen)]) {
+        if(slot.location<0)continue;
         int x{},y{};
-        if(slot.status==maze::kSpudAvailablePackageStatus) {
-            const auto& box=data.box_locations.at(screen).at(slot.node_id);
-            x=box.position.x;y=box.position.y;
-        } else if(slot.status==maze::kSpudDroppedPackageStatus) {
-            x=slot.dropped_x;y=slot.dropped_y;
+        if(slot.status==1) {        // waiting at its spot
+            const auto& spot=game.tables()->spots[std::size_t(screen)][std::size_t(slot.location)];
+            x=spot.x;y=spot.y;
+        } else if(slot.status==3) { // dropped by Spud
+            x=slot.x;y=slot.y;
         } else continue;
         // The player collects by physical distance, not the NPC's
         // package-node table. Consider actual pixel anchors, including
@@ -92,26 +92,25 @@ void play(const fs::path& root,const maze::Data& data,int difficulty,unsigned se
     auto* maze_game=driver.get();game.install(fg::ActivityId::Maze,std::move(driver));
     game.set_outer_state(State::MazeInit);
     check(game.advance({}).kind==fg::FrameKind::ActivityInitialized,"Maze initialization failed");
-    const int total=maze_game->boxes().total;
+    const int total=maze_game->state().remaining;
     check(total==4*(difficulty+1),"wrong package count");
     int remaining=total,previous_node=-1,previous_screen=-1,direction=0;
     unsigned portals=0,npc_active=0,phase_mask=0;
     int observed_screen=-1;
     for(int tick=0;tick<30000;++tick) {
-        const auto* player=maze_game->player();
-        check(player!=nullptr,"Maze unloaded early");
+        check(maze_game->loaded(),"Maze unloaded early");
+        const auto* player=&maze_game->state();
         if(observed_screen>=0&&observed_screen!=player->screen)++portals;
         observed_screen=player->screen;
-        if(!player->frozen&&!player->transition&&
+        if(!player->frozen&&!player->sliding&&
             (player->screen!=previous_screen||player->node!=previous_node||!direction)) {
             direction=choose_direction(data,*maze_game);
             previous_screen=player->screen;previous_node=player->node;
         }
         // Intentionally wait in Hard for an authentic NPC spawn; never
         // force phase, package status, position or time inside the driver.
-        const auto* npc=maze_game->npc();
-        if(npc&&int(npc->phase)>1)++npc_active;
-        if(npc)phase_mask|=1u<<unsigned(npc->phase);
+        if(player->spud_phase>1)++npc_active;
+        phase_mask|=1u<<unsigned(player->spud_phase);
         fg::ActivityFrameInput input{};
         input.elapsed_centiseconds=tick*2; // simulated 50 Hz clock
         input.directional_input_bits=(wait_for_npc&&tick<900)?0:direction;
@@ -121,7 +120,7 @@ void play(const fs::path& root,const maze::Data& data,int difficulty,unsigned se
         audit.observe(step.effects);voices.observe(step.effects);
         if(step.effects.save_and_unload) {
             check(remaining==0,"Maze ended before collecting every package");
-            check(!maze_game->player(),"Maze did not unload");
+            check(!maze_game->loaded(),"Maze did not unload");
             check(!wait_for_npc||npc_active>0,"NPC failed to spawn during deliberate wait");
             completion(game,step.effects,Slot::Maze,State::MazeInit,profile);
             std::cout<<"maze difficulty="<<difficulty<<" seed="<<seed<<" npc_wait="<<wait_for_npc
@@ -129,7 +128,7 @@ void play(const fs::path& root,const maze::Data& data,int difficulty,unsigned se
                      <<" phase_mask="<<phase_mask;
             audit.report();return;
         }
-        remaining=maze_game->boxes().remaining;
+        remaining=maze_game->state().remaining;
     }
     throw std::runtime_error("Maze diagnostic exhausted frame budget");
 }

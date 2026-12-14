@@ -141,6 +141,8 @@ void Win32OriginalDirectSound::shutdown() noexcept {
         release_buffer(slot);
     }
     release_buffer(backing_);
+    release_buffer(click_);
+    release_buffer(sting_);
     release_buffer(activity_loop_);
     activity_loop_file_.clear();
     for (auto*& sample : samples_) {
@@ -315,6 +317,17 @@ bool Win32OriginalDirectSound::observe_backing(bool& playing,std::string& error)
     error.clear();return true;
 }
 
+bool Win32OriginalDirectSound::observe_click(bool& playing,std::string& error) {
+    playing=false;
+    if(click_){
+        DWORD status=0;
+        const auto hr=click_->GetStatus(&status);
+        if(FAILED(hr)){error=hr_error("GetStatus original click WAV",hr);return false;}
+        playing=(status&DSBSTATUS_PLAYING)!=0;
+    }
+    error.clear();return true;
+}
+
 bool Win32OriginalDirectSound::apply(
     const ResolvedSoundEffect& effect,std::string& error) {
 
@@ -365,6 +378,13 @@ bool Win32OriginalDirectSound::apply(
         return true;
     }
 
+    if (kind==SoundEffectKind::StopLoadingSting) {
+        if(sting_){
+            const auto hr=sting_->Stop();
+            if(FAILED(hr)){error=hr_error("Stop original loading sting",hr);return false;}
+        }
+        error.clear();return true;
+    }
     if (kind==SoundEffectKind::StopActivityLoopWav) {
         release_buffer(activity_loop_);
         activity_loop_file_.clear();
@@ -391,7 +411,7 @@ bool Win32OriginalDirectSound::apply(
         }
         const auto gain=backing_->SetVolume(music_attenuation_);
         if(FAILED(gain)){error=hr_error("SetVolume backing WAV",gain);return false;}
-        return play_once(backing_,true,error);
+        return play_once(backing_,!effect.original.play_once,error);
     }
     if (kind==SoundEffectKind::EnsureActivityLoopWav) {
         const auto& file=effect.source->absolute_path;
@@ -419,6 +439,23 @@ bool Win32OriginalDirectSound::apply(
             return false;
         }
         return play_once(activity_loop_,true,error);
+    }
+    if (kind==SoundEffectKind::LoopLoadingSting) {
+        if(!sting_ && !create_wave_buffer(effect.source->absolute_path,sting_,error))return false;
+        const auto rewind=sting_->SetCurrentPosition(0);
+        if(FAILED(rewind)){error=hr_error("Rewind original loading sting",rewind);return false;}
+        const auto gain=sting_->SetVolume(music_attenuation_);
+        if(FAILED(gain)){error=hr_error("SetVolume original loading sting",gain);return false;}
+        return play_once(sting_,true,error);
+    }
+    if (kind==SoundEffectKind::PlayUiClick) {
+        if(!click_ && !create_wave_buffer(effect.source->absolute_path,click_,error))return false;
+        // CSound_Play rewinds, plays once and applies the game volume.
+        const auto rewind=click_->SetCurrentPosition(0);
+        if(FAILED(rewind)){error=hr_error("Rewind original click WAV",rewind);return false;}
+        const auto gain=click_->SetVolume(music_attenuation_);
+        if(FAILED(gain)){error=hr_error("SetVolume original click WAV",gain);return false;}
+        return play_once(click_,false,error);
     }
     if (kind==SoundEffectKind::PlayDirectSample) {
         IDirectSoundBuffer* sample=nullptr;

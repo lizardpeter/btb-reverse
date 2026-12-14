@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Parse Data/sound/binklist.txt into a sound-ID catalog.
 
-Despite its filename, this file is a WAV filename -> numeric sound-ID table.
+Despite its filename, this file is a WAV filename table. The retail
+SoundManager constructor (0x00402B85) fscanf's "%s %d" rows and stores each
+filename at its row position; the listed number goes into an array playback
+never reads. So a sound ID is the row index ("id"); the listed number is kept
+as "listed" (43 retail rows disagree, e.g. row 938 ZPC_PIC_06.wav lists 939).
 """
 
 from __future__ import annotations
@@ -21,12 +25,13 @@ def parse_catalog(text: str) -> list[dict]:
         if len(parts) < 2:
             continue
         try:
-            sound_id = int(parts[-1])
+            listed = int(parts[-1])
         except ValueError:
             continue
         filename = " ".join(parts[:-1])
         result.append({
-            "id": sound_id,
+            "id": len(result),
+            "listed": listed,
             "filename": filename,
             "line": line_number,
         })

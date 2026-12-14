@@ -119,9 +119,11 @@ int main() {
     Activity app(md, Conductor::Wendy, 3);
     assert(app.active_sequence_filename() == "musicwendy4.txt");
 
+    // 0041FB90 moves the cursor 5 px and tests machinedata.txt's regions
+    // (here Roley 1 s spans 100..109 x 200..220).
     FrameInput click_palette{};
-    click_palette.mouse_x=245;
-    click_palette.mouse_y=295;
+    click_palette.mouse_x=99;
+    click_palette.mouse_y=205;
     click_palette.click_pulse=true;
     const auto palette=app.advance(click_palette);
     assert(app.editor().state() == InternalState::BrickSelected);

@@ -123,7 +123,7 @@ inline constexpr std::int32_t kRandomCrowdSoundCount = 25;
 inline constexpr std::int32_t kRandomCrowdSoundPriority = 50;
 inline constexpr std::int32_t kRandomCrowdSoundArbitrationClass = 2;
 
-inline constexpr std::int32_t kCrowdEndSoundId = 349; // FD_WEN_02
+inline constexpr std::int32_t kCrowdEndSoundId = 349; // binklist row 349: FD_ALL_08
 inline constexpr std::int32_t kCrowdEndSoundPriority = 50;
 inline constexpr std::int32_t kCrowdEndSoundArbitrationClass = 1;
 
