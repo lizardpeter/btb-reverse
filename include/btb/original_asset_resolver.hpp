@@ -1,6 +1,9 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,6 +55,7 @@ public:
     }
 
 private:
+    [[nodiscard]] AssetResolution resolve_uncached(const std::vector<std::string>& pieces) const;
     [[nodiscard]] static AssetResolution resolve_below(
         const std::filesystem::path& root,
         const std::vector<std::string>& components,
@@ -59,6 +63,16 @@ private:
 
     std::filesystem::path installed_root_{};
     std::optional<std::filesystem::path> disc_root_{};
+    // Found files, by case-folded request. Every frame resolves its bitmaps
+    // and sounds again; without this each one re-enumerated its directories
+    // (on Windows always), e.g. all ~1000 entries of Data/sound per voice.
+    // Like the original, which loaded each bitmap once, a found file is not
+    // looked up on disk again for the rest of the run.
+    struct Cache {
+        std::mutex mutex;
+        std::unordered_map<std::string, AssetResolution> found;
+    };
+    std::shared_ptr<Cache> cache_{std::make_shared<Cache>()};
 };
 
 // Path validation is intentionally separate from finding a file. A malicious

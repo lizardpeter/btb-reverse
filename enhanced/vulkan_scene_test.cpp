@@ -142,6 +142,18 @@ int run(const fs::path& shaders, Headless& h, std::uint32_t max_tile, VkDeviceSi
         bitmaps.push_back(d);
     }
     auto rnd = [&](int lo, int hi) { return lo + int(rng() % unsigned(hi - lo + 1)); };
+    // Half the bitmaps are preloaded (decoded off-thread, uploaded by submit),
+    // the rest load on first draw.
+    if (max_tile) {
+        std::vector<fs::path> files;
+        for (std::size_t i = 0; i < bitmaps.size(); i += 2) files.push_back(bitmaps[i].source.absolute_path);
+        gpu.preload(files);
+        for (int i = 0; i < 2000 && gpu.preload_remaining(); ++i) {
+            if (!gpu.clear(0, error) || !gpu.submit(error)) { std::fprintf(stderr, "preload: %s\n", error.c_str()); return 1; }
+        }
+        if (gpu.preload_remaining()) { std::fprintf(stderr, "preload never finished\n"); return 1; }
+        cpu.clear(0, error);
+    }
 
     auto random_frame = [&](std::size_t max_w, std::size_t max_h, bool full) {
         btb::bink32_recovered::BinkNativeYuVaFrame f;

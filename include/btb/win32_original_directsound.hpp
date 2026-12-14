@@ -16,7 +16,12 @@
 #include "btb/full_game_resources.hpp"
 
 #include <array>
+#include <atomic>
 #include <filesystem>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -26,6 +31,8 @@ namespace btb::full_game {
 // game's 80 concurrently managed slots and activity-specific WAV playback.
 // Does not claim a buffer is playing: each frame queries GetStatus from the
 // real device and passes the results back to the source-level policy.
+struct Win32CachedWave;
+
 class Win32OriginalDirectSound final {
 public:
     Win32OriginalDirectSound() = default;
@@ -48,6 +55,9 @@ public:
         return sound_;
     }
     [[nodiscard]] bool set_original_volume(int percent,std::string& error);
+    // Reads these WAV files into memory on a background thread. Playing a
+    // sound then only creates its DirectSound buffer.
+    void preload(std::vector<std::filesystem::path> files);
     void shutdown() noexcept;
 
 private:
@@ -59,6 +69,9 @@ private:
         IDirectSoundBuffer* buffer,bool loop,
         std::string& error);
     void reap_finished_samples() noexcept;
+    [[nodiscard]] std::shared_ptr<const Win32CachedWave> wave(
+        const std::filesystem::path& file,std::string& error);
+    void stop_preload() noexcept;
     void release_buffer(IDirectSoundBuffer*& buffer) noexcept;
 
     LONG music_attenuation_{};
@@ -70,6 +83,11 @@ private:
     IDirectSoundBuffer* activity_loop_{};
     std::filesystem::path activity_loop_file_{};
     std::vector<IDirectSoundBuffer*> samples_{};
+    // Parsed WAV files by lower-case path; filled on first use or by preload.
+    std::mutex waves_mutex_;
+    std::unordered_map<std::string,std::shared_ptr<const Win32CachedWave>> waves_;
+    std::thread preload_thread_;
+    std::atomic<bool> preload_stop_{};
 };
 
 } // namespace btb::full_game

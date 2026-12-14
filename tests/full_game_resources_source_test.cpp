@@ -64,7 +64,10 @@ int main() {
     assert(resolved.sound[0].source&&resolved.sound[0].source->found());
     assert(!resolved.sound[1].source);
     fs::remove(root/"Data"/"SubGameMaze"/"lofty engine.wav");
-    assert(!resolve_game_frame_assets(resolver,{},loop).ready_for_submission());
+    // A found file stays resolved for this resolver (no per-frame disk
+    // lookups); a fresh resolver sees it is gone.
+    assert(resolve_game_frame_assets(resolver,{},loop).ready_for_submission());
+    assert(!resolve_game_frame_assets(OriginalAssetResolver(root),{},loop).ready_for_submission());
     // Repeated requests retain the same resolved source and draw order.
     const std::vector<Draw> repeated{
         {"Data/SubGameOpen/music_01.bmp",7,8},
@@ -78,7 +81,7 @@ int main() {
     assert(repeated_frame.draws[0].original.x==7);
     assert(repeated_frame.draws[1].original.x==17);
     fs::remove(root/"Data"/"SubGameOpen"/"music_01.bmp");
-    const auto deleted_frame=resolve_game_frame_assets(resolver,repeated,{});
+    const auto deleted_frame=resolve_game_frame_assets(OriginalAssetResolver(root),repeated,{});
     assert(deleted_frame.unresolved_draws==2);
     assert(!deleted_frame.ready_for_submission());
     fs::remove_all(root);

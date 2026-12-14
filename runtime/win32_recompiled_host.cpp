@@ -42,6 +42,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <cctype>
 #include <vector>
 
 namespace btb::full_game {
@@ -143,10 +144,34 @@ struct Host {
             if(!output->initialize(window,out_error))return false;
             if(!graphics.initialize_packed(window,*output,out_error))return false;
             graphics.set_dialog_owner(window);
+            // Every original bitmap, decoded and uploaded in the background
+            // while the intro plays, so no screen waits for one.
+            std::vector<fs::path> bitmaps;
+            std::error_code scan_error;
+            for(fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,scan_error),end;
+                !scan_error&&it!=end;it.increment(scan_error)){
+                auto ext=it->path().extension().string();
+                for(auto& c:ext)c=char(std::tolower(static_cast<unsigned char>(c)));
+                if(ext==".bmp"&&it->is_regular_file(scan_error))bitmaps.push_back(it->path());
+            }
+            output->scene()->preload(std::move(bitmaps));
         }else if(FAILED(original_win32::initialize_display_for_game_window(
             window,display::DisplayMode::Windowed,graphics,out_error)))
             return false;
         if(!audio.initialize(window,out_error))return false;
+        // Every original WAV is read into memory in the background (both
+        // builds), so the first play of a voice or track never waits on disk.
+        {
+            std::vector<fs::path> waves;
+            std::error_code scan_error;
+            for(fs::recursive_directory_iterator it(root,fs::directory_options::skip_permission_denied,scan_error),end;
+                !scan_error&&it!=end;it.increment(scan_error)){
+                auto ext=it->path().extension().string();
+                for(auto& c:ext)c=char(std::tolower(static_cast<unsigned char>(c)));
+                if(ext==".wav"&&it->is_regular_file(scan_error))waves.push_back(it->path());
+            }
+            audio.preload(std::move(waves));
+        }
         // Everything the game root owns comes from the installed data via the
         // shared retail setup (also used by the headless differential driver);
         // only the movie providers below are Win32-specific.
