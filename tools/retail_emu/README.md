@@ -72,14 +72,16 @@ every mark.
 | `fireworks` | Fireworks |
 | `spud_maze` | Spud Skate (the script name predates the activity names) |
 | `spud_skate` | Spud Maze, including walking and a repair |
+| `spud_maze_pilchard` | Spud Maze left running until Pilchard spawns, roams and speaks |
 | `adventure1` | the Adventure Playground maze |
+| `maze_spud` | the Adventure Playground maze walked with the arrow keys while Spud roams and talks |
 | `adventure2`, `golf_full` | Golf: five shots, end voices, the play-again prompt |
 | `bobs_band` | Bob's Band editor |
 | `herding`, `herding_full` | Pets Corner on Medium: mouse and arrow-key steering, a food pickup, a follower, the wrong-pen voice, Scruffty's patrol |
 | `herding_complete` | Pets Corner on Easy played to the end: each food, all nine animals penned, the closing voice and the play-again state |
 
 A match covers the paths a script exercises, not every branch of an
-activity (for example, the maze scripts end before Spud spawns).
+activity.
 
 The sound table is positional: the SoundManager (00402B00) stores each
 `binklist.txt` filename at its row, and the number on the row is never used

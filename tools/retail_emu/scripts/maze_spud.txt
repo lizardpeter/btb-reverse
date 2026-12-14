@@ -1,0 +1,83 @@
+# New player, the Adventure Playground maze as in adventure1.txt, then Bob walked
+# about with the arrow keys while Spud roams, talks and catches up.
+wait 27000
+move 320 240
+click
+wait_state 1
+wait 4000
+wait 9000
+move 92 182
+wait 500
+click
+wait 3000
+char B
+wait 300
+char O
+wait 300
+char B
+wait 600
+move 320 332
+wait 500
+click
+wait_state 5
+wait 4000
+wait 6000
+mark activity-select
+move 268 62
+wait 500
+click
+wait 2500
+wait 20000
+mark step1
+move 176 291
+wait 500
+click
+wait 2500
+wait 20000
+mark step2
+move 455 407
+wait 500
+click
+# Anchor to the run state so in-game input lands on the same game frame.
+wait_state 33
+frames 150
+move 320 409
+frames 50
+click
+frames 600
+mark play-start
+move 300 250
+frames 80
+click
+frames 300
+mark play-click
+move 200 300
+frames 80
+click
+frames 500
+mark play-later
+hold 0x27
+frames 120
+release 0x27
+mark walk-right
+hold 0x28
+frames 120
+release 0x28
+mark walk-down
+hold 0x25
+frames 200
+release 0x25
+mark walk-left
+hold 0x26
+frames 160
+release 0x26
+mark walk-up
+frames 800
+mark roam-1
+hold 0x27
+frames 300
+release 0x27
+frames 800
+mark roam-2
+frames 1200
+mark roam-3

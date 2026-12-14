@@ -23,12 +23,15 @@
     "bobs_band": "tools/retail_emu/scripts/bobs_band.txt",
     "herding": "tools/retail_emu/scripts/herding.txt",
     "herding_full": "tools/retail_emu/scripts/herding_full.txt",
-    "herding_complete": "tools/retail_emu/scripts/herding_complete.txt"
+    "herding_complete": "tools/retail_emu/scripts/herding_complete.txt",
+    "maze_spud": "tools/retail_emu/scripts/maze_spud.txt",
+    "spud_maze_pilchard": "tools/retail_emu/scripts/spud_maze_pilchard.txt"
   },
-  "scope": "A match covers the paths a script exercises, not every branch (the maze scripts end before Spud spawns).",
+  "scope": "A match covers the paths a script exercises, not every branch.",
   "corrections": [
     "2026-12-10: sound IDs are binklist row positions (00402B00); the rebuild had keyed them on the listed number. All fourteen scripts re-run and match.",
     "2026-12-10: herding_pens added (six animals penned on Easy); exact match.",
-    "2026-12-14: herding_complete replaces herding_pens: Pets Corner on Easy played to the play-again state (all nine animals penned); exact match."
+    "2026-12-14: herding_complete replaces herding_pens: Pets Corner on Easy played to the play-again state (all nine animals penned); exact match.",
+    "2026-12-14: maze_spud and spud_maze_pilchard added (the roaming characters spawn, move and speak); exact match."
   ]
 }
