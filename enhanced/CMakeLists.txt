@@ -64,7 +64,18 @@ if(WIN32)
                     DEPENDS "${BTB_ROOT}/enhanced/shaders/scene.slang" VERBATIM)
                 list(APPEND BTB_SPIRV_OUTPUTS "${out}")
             endforeach()
-            add_custom_target(btb_enhanced_shaders ALL DEPENDS ${BTB_SPIRV_OUTPUTS})
+            # The game carries its shaders inside the executable.
+            set(BTB_SHADER_HEADER "${BTB_SHADER_OUTPUT}/btb_scene_shaders.hpp")
+            add_custom_command(OUTPUT "${BTB_SHADER_HEADER}"
+                COMMAND ${CMAKE_COMMAND} "-DOUT=${BTB_SHADER_HEADER}" "-DNAMES=BlitVS;BlitPS;MovieVS;MoviePS"
+                    "-DFILES=${BTB_SHADER_OUTPUT}/blitVS.spv;${BTB_SHADER_OUTPUT}/blitPS.spv;${BTB_SHADER_OUTPUT}/movieVS.spv;${BTB_SHADER_OUTPUT}/moviePS.spv"
+                    -P "${BTB_ROOT}/cmake/embed_spirv.cmake"
+                DEPENDS ${BTB_SPIRV_OUTPUTS} "${BTB_ROOT}/cmake/embed_spirv.cmake" VERBATIM)
+            add_custom_target(btb_enhanced_shaders ALL DEPENDS ${BTB_SPIRV_OUTPUTS} "${BTB_SHADER_HEADER}")
+            foreach(target btb_game_enhanced btb_enhanced_vulkan_tests)
+                target_include_directories(${target} PRIVATE "${BTB_SHADER_OUTPUT}")
+                target_compile_definitions(${target} PRIVATE BTB_EMBEDDED_SCENE_SHADERS=1)
+            endforeach()
             foreach(target btb_game_enhanced btb_enhanced_vulkan_tests btb_enhanced_vulkan_scene_tests)
                 add_dependencies(${target} btb_enhanced_shaders)
                 add_custom_command(TARGET ${target} POST_BUILD

@@ -111,7 +111,11 @@ int main(int argc, char** argv) {
     btb::enhanced::VulkanScene gpu;
     CpuFrameScene cpu;
     std::string error;
-    if (!gpu.initialize(h.vk, shaders, error)) { std::fprintf(stderr, "init: %s\n", error.c_str()); return 1; }
+    std::array<std::vector<std::uint32_t>, 4> words;
+    btb::enhanced::SceneShaders spirv;
+    if (!btb::enhanced::load_scene_shaders(shaders, words, spirv, error) || !gpu.initialize(h.vk, spirv, error)) {
+        std::fprintf(stderr, "init: %s\n", error.c_str()); return 1;
+    }
 
     std::mt19937 rng(20261214);
     const auto dir = fs::temp_directory_path() / "btb_vulkan_scene_test";

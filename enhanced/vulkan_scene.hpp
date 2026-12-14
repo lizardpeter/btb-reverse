@@ -11,6 +11,7 @@
 #include <array>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,14 @@ struct VulkanDevice {
     std::uint32_t family{};
 };
 
+// SPIR-V for the four entry points of shaders/scene.slang.
+struct SceneShaders {
+    std::span<const std::uint32_t> blit_vs, blit_ps, movie_vs, movie_ps;
+};
+// Reads blitVS/blitPS/movieVS/moviePS.spv; `storage` keeps the words alive.
+bool load_scene_shaders(const std::filesystem::path& directory, std::array<std::vector<std::uint32_t>, 4>& storage,
+                        SceneShaders& out, std::string& error);
+
 // Images are kept in VK_IMAGE_LAYOUT_GENERAL; operations are separated by
 // full memory barriers. At 640x480 this costs nothing and keeps it simple.
 class VulkanScene final : public full_game::FrameScene {
@@ -36,9 +45,7 @@ public:
     VulkanScene(const VulkanScene&) = delete;
     VulkanScene& operator=(const VulkanScene&) = delete;
 
-    // shader_directory holds blitVS/blitPS/movieVS/moviePS .spv.
-    bool initialize(const VulkanDevice& device, const std::filesystem::path& shader_directory,
-                    std::string& error);
+    bool initialize(const VulkanDevice& device, const SceneShaders& shaders, std::string& error);
     void shutdown() noexcept;
 
     // FrameScene
@@ -97,7 +104,7 @@ private:
     bool create_buffer(Buffer& out, VkDeviceSize size, VkBufferUsageFlags usage, std::string& error);
     void destroy(Buffer& buffer) noexcept;
     bool memory_type(std::uint32_t allowed, VkMemoryPropertyFlags wanted, std::uint32_t& index) const;
-    bool create_pipelines(const std::filesystem::path& shaders, std::string& error);
+    bool create_pipelines(const SceneShaders& shaders, std::string& error);
     bool begin(std::string& error);
     void end_pass();
     void begin_pass(const Image& target);

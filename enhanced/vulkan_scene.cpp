@@ -33,6 +33,15 @@ bool read_file(const std::filesystem::path& path, std::vector<std::uint32_t>& wo
 }
 }  // namespace
 
+bool load_scene_shaders(const std::filesystem::path& directory, std::array<std::vector<std::uint32_t>, 4>& storage,
+                        SceneShaders& out, std::string& error) {
+    const char* names[4] = {"blitVS", "blitPS", "movieVS", "moviePS"};
+    for (int i = 0; i < 4; ++i)
+        if (!read_file(directory / (std::string(names[i]) + ".spv"), storage[std::size_t(i)], error)) return false;
+    out = {storage[0], storage[1], storage[2], storage[3]};
+    return true;
+}
+
 VulkanScene::~VulkanScene() { shutdown(); }
 
 bool VulkanScene::memory_type(std::uint32_t allowed, VkMemoryPropertyFlags wanted, std::uint32_t& index) const {
@@ -126,10 +135,12 @@ void VulkanScene::destroy(Buffer& buffer) noexcept {
     buffer = {};
 }
 
-bool VulkanScene::create_pipelines(const std::filesystem::path& shaders, std::string& error) {
+bool VulkanScene::create_pipelines(const SceneShaders& shaders, std::string& error) {
     auto module = [&](const char* name, VkShaderModule& out) {
-        std::vector<std::uint32_t> words;
-        if (!read_file(shaders / (std::string(name) + ".spv"), words, error)) return false;
+        const std::string n = name;
+        const auto words = n == "blitVS" ? shaders.blit_vs : n == "blitPS" ? shaders.blit_ps
+                         : n == "movieVS" ? shaders.movie_vs : shaders.movie_ps;
+        if (words.empty()) { error = "missing shader " + n; return false; }
         VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         info.codeSize = words.size() * 4;
         info.pCode = words.data();
@@ -228,8 +239,7 @@ bool VulkanScene::create_pipelines(const std::filesystem::path& shaders, std::st
     return pool(4096, 4096, pool_descriptors_) && pool(1, 5, movie_descriptors_);
 }
 
-bool VulkanScene::initialize(const VulkanDevice& device, const std::filesystem::path& shader_directory,
-                             std::string& error) {
+bool VulkanScene::initialize(const VulkanDevice& device, const SceneShaders& shaders, std::string& error) {
     shutdown();
     vk_ = device;
     VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -245,7 +255,7 @@ bool VulkanScene::initialize(const VulkanDevice& device, const std::filesystem::
         !vk_ok(vkCreateFence(vk_.device, &fi, nullptr, &fence_), "scene fence", error) ||
         !create_buffer(staging_, kStagingBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, error) ||
         !create_buffer(readback_, VkDeviceSize(kWidth) * kHeight * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, error) ||
-        !create_pipelines(shader_directory, error)) return false;
+        !create_pipelines(shaders, error)) return false;
     constexpr auto target = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                             VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!create_image(frame_, kWidth, kHeight, kFormat, target, error) ||

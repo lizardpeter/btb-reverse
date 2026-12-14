@@ -49,7 +49,8 @@ cmake --build build/enhanced --config Release --target btb_game_enhanced
 build/enhanced/Release/btb_game_enhanced.exe --native-original "C:\Games\Bob Builds a Park"
 ```
 
-The compiled shaders are copied next to the executable in `shaders/`.
+The shaders are compiled from `shaders/scene.slang` and built into the
+executable, so `btb_game_enhanced.exe` is the only file needed.
 `Launch.cmd` sets a few defaults for the current session only.
 
 ## Window and display
