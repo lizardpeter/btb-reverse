@@ -23,7 +23,6 @@
 #include "btb/packed_frame_snapshot.hpp"
 #include "btb/win32_frame_output.hpp"
 #include "btb/bink32_yuva_frame.hpp"
-#include "btb/packed_scene.hpp"
 #include "btb/win32_native_bitmap_registry.hpp"
 
 #include <filesystem>
@@ -45,8 +44,10 @@ public:
     [[nodiscard]] bool initialize(
         HWND hwnd,display::DisplayMode mode,std::string& error);
     [[nodiscard]] bool recreate(HWND hwnd,display::DisplayMode mode,std::string& error);
-    [[nodiscard]] bool initialize_packed(HWND,std::string&);
-    [[nodiscard]] bool packed_mode()const noexcept{return packed_scene_.valid();}
+    // Enhanced: every rendering call goes to the output's FrameScene; no
+    // DirectDraw object or surface exists.
+    [[nodiscard]] bool initialize_packed(HWND,Win32FrameOutput&,std::string&);
+    [[nodiscard]] bool packed_mode()const noexcept{return scene_!=nullptr;}
     [[nodiscard]] bool capture_current_frame(display::PackedFrameSnapshot& p,std::string& error){return capture_surface(p,error);}
     [[nodiscard]] bool write_native_global_movie(const bink32_recovered::BinkNativeYuVaFrame&,std::string&);
     [[nodiscard]] bool restore_last_composed_frame(std::string& error);
@@ -62,10 +63,7 @@ public:
     [[nodiscard]] bool render_replay_ordered(
         const std::vector<ResolvedDraw>& draw_stream,std::string& error);
     [[nodiscard]] bool present(std::string& error);
-    void set_frame_output(Win32FrameOutput* output) noexcept {frame_output_=output;}
-    [[nodiscard]] bool enhanced_output_active() const noexcept{return frame_output_!=nullptr;}
     [[nodiscard]] bool blit_packed_movie_surface(const display::PackedFrameSnapshot&,int,int,std::string&);
-    void note_native_global_movie(const bink32_recovered::BinkNativeYuVaFrame& frame);
     void set_dialog_owner(HWND hwnd) noexcept {dialog_owner_=hwnd;}
     // Direct original 00402440 cooperative test and loss recovery.
     [[nodiscard]] HRESULT cooperative_status() const noexcept;
@@ -121,23 +119,11 @@ private:
     [[nodiscard]] bool restore_lost_surfaces(std::string& error);
     void release_cached_bitmaps() noexcept;
 
-    struct PackedBitmap{unsigned width{},height{};std::vector<std::uint8_t> pixels;std::uint64_t last_used{};};
-    PackedScene packed_scene_{};
-    std::unordered_map<std::filesystem::path,PackedBitmap> packed_bitmaps_;
-    std::size_t packed_bitmap_bytes_{};
-    std::uint64_t packed_bitmap_clock_{};
-    bool blit_packed_bitmap(const ResolvedDraw&,std::string&);
     HWND hwnd_{};
     HWND dialog_owner_{};
     Win32FrameOutput* frame_output_{};
-    bool bitmap_frame_valid_{};
-    std::vector<ResolvedDraw> bitmap_frame_{};
-    OpaqueGlobalVideo opaque_video_{};
-    bool layer_frame_valid_{},has_pixel_layer_{};
-    std::vector<FrameCompositionLayer> layer_frame_{};
-    void reset_layers() noexcept{layer_frame_valid_=false;has_pixel_layer_=false;layer_frame_.clear();}
-    void append_layers(const std::vector<ResolvedDraw>&);
-    void append_pixel_layer(const display::PackedFrameSnapshot&,int,int);
+    FrameScene* scene_{};
+    [[nodiscard]] bool render_scene(const std::vector<ResolvedDraw>&,std::string&,UnderlayKind);
     std::optional<ResolvedDraw> late_default_cursor_{};
     display::DisplayMode mode_{display::DisplayMode::Windowed};
     IDirectDraw7* draw_{};

@@ -50,7 +50,7 @@ jobs:
       - name: Configure required Vulkan and Slang
         run: cmake -S . -B build/enhanced-vulkan -G "Visual Studio 18 2026" -A x64 -DBTB_BUILD_ENHANCED=ON -DBTB_REQUIRE_VULKAN=ON -DBTB_REQUIRE_SLANG=ON
       - name: Build enhanced executable, shaders, policy and Vulkan smoke
-        run: cmake --build build/enhanced-vulkan --config Release --target btb_game_enhanced btb_enhanced_policy_tests btb_enhanced_frame_pacing_tests btb_enhanced_presentation_activity_tests btb_enhanced_native_cursor_plan_tests btb_enhanced_sprite_motion_tests btb_enhanced_packed_layer_tests btb_enhanced_native_movie_pixels_tests btb_enhanced_packed_scene_tests btb_enhanced_win32_packed_tests btb_enhanced_sprite_batch_tests btb_enhanced_vulkan_tests btb_enhanced_vulkan_sprite_tests btb_enhanced_bmp_decoder_tests btb_enhanced_bmp_asset_audit
+        run: cmake --build build/enhanced-vulkan --config Release --target btb_game_enhanced btb_enhanced_policy_tests btb_enhanced_frame_pacing_tests btb_enhanced_presentation_activity_tests btb_enhanced_native_cursor_plan_tests btb_enhanced_native_movie_pixels_tests btb_enhanced_packed_scene_tests btb_enhanced_win32_packed_tests btb_enhanced_vulkan_tests btb_enhanced_vulkan_scene_tests btb_enhanced_bmp_decoder_tests btb_enhanced_bmp_asset_audit
       - name: Prove enhanced executable has no DirectDraw imports
         shell: pwsh
         run: |
@@ -68,18 +68,20 @@ jobs:
         shell: pwsh
         run: |
           $shaders = @(Get-ChildItem build/enhanced-vulkan -Recurse -Filter *.spv)
-          if ($shaders.Count -lt 5) { throw "Expected all five compiled Slang entrypoints" }
+          if ($shaders.Count -lt 4) { throw "Expected all four compiled Slang entrypoints" }
           foreach ($shader in $shaders) {
             & spirv-val --target-env vulkan1.4 $shader.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      - name: Export exact compiled compute shaders for headless Vulkan tests
+      - name: Export the compiled scene shaders for the headless Vulkan differential
         uses: actions/upload-artifact@v4
         with:
-          name: btb-compute-spirv
+          name: btb-scene-spirv
           path: |
-            build/enhanced-vulkan/shaders/spriteBatch.spv
-            build/enhanced-vulkan/shaders/binkOpaque.spv
+            build/enhanced-vulkan/shaders/blitVS.spv
+            build/enhanced-vulkan/shaders/blitPS.spv
+            build/enhanced-vulkan/shaders/movieVS.spv
+            build/enhanced-vulkan/shaders/moviePS.spv
           if-no-files-found: error
       - name: Run enhanced policy, source-link and actual Vulkan presentation smoke
         run: ctest --test-dir build/enhanced-vulkan -C Release --output-on-failure -R "^enhanced_"
@@ -89,39 +91,38 @@ jobs:
           path: |
             build/enhanced-vulkan/**/btb_game_enhanced.exe
             build/enhanced-vulkan/**/btb_enhanced_vulkan_tests.exe
-            build/enhanced-vulkan/**/btb_enhanced_vulkan_sprite_tests.exe
+            build/enhanced-vulkan/**/btb_enhanced_vulkan_scene_tests.exe
             build/enhanced-vulkan/**/*.spv
             enhanced/Launch.cmd
-            enhanced/Launch-GPU.cmd
           if-no-files-found: error
 
-  compute-lavapipe:
+  scene-lavapipe:
     needs: vulkan-x64
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: btb-compute-spirv
-          path: build/compute-shaders
-      - name: Install Mesa Vulkan software driver and headers
+          name: btb-scene-spirv
+          path: build/scene-shaders
+      - name: Install Mesa Vulkan software driver, headers and validation layers
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++-14 libvulkan-dev mesa-vulkan-drivers vulkan-tools spirv-tools
-      - name: Build exact compute differential on Linux
+          sudo apt-get install -y g++-14 libvulkan-dev mesa-vulkan-drivers vulkan-tools vulkan-validationlayers spirv-tools
+      - name: Build the scene differential on Linux
         run: |
-          mkdir -p build/compute-tests
-          g++-14 -std=c++2c -O2 -Iinclude enhanced/vulkan_sprite_batch_test.cpp enhanced/vulkan_sprite_batch.cpp src/bink32_surface_convert.cpp -lvulkan -o build/compute-tests/compute-differential
-      - name: Require actual SPIR-V execution on Lavapipe
+          mkdir -p build/scene-tests
+          g++-14 -std=c++2c -O2 -Iinclude -Ienhanced enhanced/vulkan_scene_test.cpp enhanced/vulkan_scene.cpp src/bink32_surface_convert.cpp -lvulkan -o build/scene-tests/scene-differential
+      - name: Require exact pixels on Lavapipe, with validation clean
         run: |
           set -e
-          test -f build/compute-shaders/spriteBatch.spv
-          test -f build/compute-shaders/binkOpaque.spv
-          spirv-val --target-env vulkan1.2 build/compute-shaders/spriteBatch.spv
-          spirv-val --target-env vulkan1.2 build/compute-shaders/binkOpaque.spv
+          for s in blitVS blitPS movieVS moviePS; do spirv-val --target-env vulkan1.3 build/scene-shaders/$s.spv; done
           export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
           test -n "$VK_DRIVER_FILES"
           export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
-          # Unlike Windows hosted hardware smoke, a missing driver/skip
-          # is a failure here. Mesa software execution is mandatory.
-          build/compute-tests/compute-differential build/compute-shaders
+          # A missing driver or skip is a failure here: software execution is mandatory.
+          VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+          VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT \
+            build/scene-tests/scene-differential build/scene-shaders 2>&1 | tee build/scene-tests/log.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -q "Validation Error\|SYNC-HAZARD" build/scene-tests/log.txt; then exit 1; fi
