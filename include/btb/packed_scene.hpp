@@ -25,7 +25,7 @@ public:
         return display::restore_packed_frame(p,dst,640*4,format);
     }
     bool blit(std::span<const std::uint8_t> source,unsigned width,unsigned height,const Draw& draw)noexcept{
-        if(!valid()||!width||!height||width>8192||height>8192||
+        if(!valid()||!width||!height||width>32767||height>32767||
            source.size()!=std::size_t(width)*height*4)return false;
         const auto src=draw.source_rectangle.value_or(Rect{0,0,int(width),int(height)});
         if(src.left<0||src.top<0||src.right>int(width)||src.bottom>int(height)||

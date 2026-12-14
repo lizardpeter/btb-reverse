@@ -104,11 +104,20 @@ int compare(const CpuFrameScene& cpu, btb::enhanced::VulkanScene& gpu, const cha
 }
 }  // namespace
 
+int run(const fs::path& shaders, Headless& h, std::uint32_t max_tile, VkDeviceSize budget);
 int main(int argc, char** argv) {
     Headless h;
     if (!h.create()) { std::puts("no Vulkan 1.3 device: skipped"); return 77; }
     const fs::path shaders = argc > 1 ? fs::path(argv[1]) : fs::path(argv[0]).parent_path() / "shaders";
+    // Default limits, then small tiles and a tiny texture budget so bitmaps
+    // are split across tiles and evicted between frames.
+    if (const int r = run(shaders, h, 0, 256ull << 20)) return r;
+    return run(shaders, h, 97, 1u << 20);
+}
+
+int run(const fs::path& shaders, Headless& h, std::uint32_t max_tile, VkDeviceSize budget) {
     btb::enhanced::VulkanScene gpu;
+    gpu.set_limits_for_testing(max_tile, budget);
     CpuFrameScene cpu;
     std::string error;
     std::array<std::vector<std::uint32_t>, 4> words;
@@ -121,8 +130,9 @@ int main(int argc, char** argv) {
     const auto dir = fs::temp_directory_path() / "btb_vulkan_scene_test";
     fs::create_directories(dir);
     std::vector<ResolvedDraw> bitmaps;
-    const int sizes[][2] = {{19, 19}, {640, 480}, {101, 37}, {256, 256}, {3, 500}, {700, 90}, {64, 64}, {1, 1}};
-    for (int i = 0; i < 8; ++i) {
+    // Includes a strip wider than the old 8192 limit, like the original sprite strips.
+    const int sizes[][2] = {{19, 19}, {640, 480}, {101, 37}, {256, 256}, {3, 500}, {700, 90}, {64, 64}, {1, 1}, {14803, 4}};
+    for (int i = 0; i < 9; ++i) {
         const auto path = dir / ("b" + std::to_string(i) + ".bmp");
         write_bmp(path, sizes[i][0], sizes[i][1], rng, i % 2 == 0);
         ResolvedDraw d;
@@ -194,7 +204,7 @@ int main(int argc, char** argv) {
             const auto c = std::uint32_t(rng()) & 0xffffff;
             cpu.clear(c, error); gpu.clear(c, error);
         } else if (op < 70) {
-            auto d = bitmaps[std::size_t(rnd(0, 7))];
+            auto d = bitmaps[std::size_t(rnd(0, 8))];
             const auto idx = std::size_t(std::stoi(d.original.source_asset.substr(1)));
             const int bw = sizes[idx][0], bh = sizes[idx][1];
             d.original.x = rnd(-200, 700);
@@ -226,6 +236,9 @@ int main(int argc, char** argv) {
             if (!cpu.write_yuva(f, error) || !gpu.write_yuva(f, error)) {
                 std::fprintf(stderr, "step %d write_yuva: %s\n", step, error.c_str()); ++failures;
             }
+        } else if (op < 86) {
+            what = "release_bitmaps";
+            cpu.release_bitmaps(); gpu.release_bitmaps();
         } else if (op < 92) {
             what = "save";
             const auto s = Slot(rnd(0, int(FrameScene::kSlots) - 1));
@@ -264,6 +277,7 @@ int main(int argc, char** argv) {
     }
     fs::remove_all(dir);
     if (failures) return 1;
-    std::printf("vulkan scene matches the CPU reference over %d operations\n", steps);
+    std::printf("vulkan scene matches the CPU reference over %d operations (tile limit %u, texture budget %llu)\n",
+                steps, max_tile, static_cast<unsigned long long>(budget));
     return 0;
 }

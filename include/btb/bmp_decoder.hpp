@@ -30,6 +30,9 @@ namespace bmp_detail {
 inline constexpr std::uint32_t kRgb=0, kRle8=1, kRle4=2,
     kBitfields=3, kAlphaBitfields=6;
 inline constexpr std::size_t kMaxPixels=16u*1024u*1024u;
+// Original sprite strips are wide: Data/SubGameDino/Bob.bmp is 14803x97.
+// DirectDraw accepted them; the pixel budget bounds memory instead.
+inline constexpr std::int32_t kMaxDimension=32767;
 inline constexpr std::size_t kMaxFileBytes=256u*1024u*1024u;
 
 inline bool range(std::size_t offset,std::size_t count,std::size_t limit) noexcept {
@@ -100,7 +103,8 @@ inline bool decode_bmp(std::span<const std::uint8_t> bytes,
         colors_used=u32(bytes,46);
     }
     if(width<=0 || signed_height==0 || signed_height==std::numeric_limits<std::int32_t>::min() ||
-       planes!=1 || width>8192 || signed_height>8192 || signed_height< -8192)
+       planes!=1 || width>kMaxDimension || signed_height>kMaxDimension ||
+       signed_height< -kMaxDimension)
         return fail("invalid BMP dimensions or planes");
     const bool top_down=signed_height<0;
     const std::uint32_t w=static_cast<std::uint32_t>(width);

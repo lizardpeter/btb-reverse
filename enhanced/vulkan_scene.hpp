@@ -41,6 +41,12 @@ public:
     static constexpr std::uint32_t kWidth = 640, kHeight = 480;
 
     VulkanScene() = default;
+    // Tests only: split bitmaps into tiles no larger than this (default: the
+    // device's maxImageDimension2D) and keep at most this many texture bytes.
+    void set_limits_for_testing(std::uint32_t max_tile, VkDeviceSize texture_budget) noexcept {
+        tile_override_ = max_tile;
+        texture_budget_ = texture_budget;
+    }
     ~VulkanScene() override;
     VulkanScene(const VulkanScene&) = delete;
     VulkanScene& operator=(const VulkanScene&) = delete;
@@ -87,9 +93,27 @@ private:
         VkImageView view{};
         std::uint32_t width{}, height{};
     };
-    struct Texture {
+    // Device-local memory shared by many bitmap textures (one allocation per
+    // 64 MiB instead of one per bitmap). Space is reused once every texture
+    // placed in a block is gone.
+    struct Block {
+        VkDeviceMemory memory{};
+        VkDeviceSize size{}, used{};
+        std::uint32_t type{}, live{};
+    };
+    struct Tile {
         Image image{};
+        std::size_t block{static_cast<std::size_t>(-1)};  // set once bound
         VkDescriptorSet set{};
+        std::int32_t x{}, y{};  // position in the bitmap
+    };
+    // A bitmap wider or taller than the GPU's image limit (some original
+    // sprite strips are 14803 pixels wide) is stored as several tiles.
+    struct Texture {
+        std::vector<Tile> tiles{};
+        std::int32_t width{}, height{};
+        VkDeviceSize bytes{};
+        std::uint64_t last_used{};
     };
     struct Buffer {
         VkBuffer buffer{};
@@ -117,7 +141,11 @@ private:
                     std::int32_t x = 0, std::int32_t y = 0);
     bool record_movie(const Image& target, const bink32_recovered::BinkNativeYuVaFrame& frame, std::string& error);
     bool create_surface_image(Image& out, std::uint32_t w, std::uint32_t h, std::string& error);
-    bool texture(const full_game::ResolvedDraw& draw, const Texture*& out, std::string& error);
+    bool texture(const full_game::ResolvedDraw& draw, Texture*& out, std::string& error);
+    bool create_tile(Tile& tile, std::uint32_t w, std::uint32_t h, std::string& error);
+    void retire(Texture& texture);
+    void destroy_tile(Tile& tile) noexcept;
+    void trim_textures(VkDeviceSize incoming);
     bool record_blit(const Image& target, const full_game::ResolvedDraw& draw, std::string& error);
     bool wait(std::string& error);
     bool read_image(const Image& image, display::PackedFrameSnapshot& out, std::string& error);
@@ -151,6 +179,14 @@ private:
     VkDescriptorPool pool_descriptors_{};
     VkDescriptorPool movie_descriptors_{};
     std::unordered_map<std::filesystem::path, Texture> textures_{};
+    std::vector<Tile> retired_tiles_{};
+    std::vector<Block> blocks_{};
+    VkDeviceSize texture_bytes_{};
+    // Bitmaps stay on the GPU across activities up to this budget (all the
+    // original art is about 410 MiB decoded), least recently used first out.
+    VkDeviceSize texture_budget_{256ull << 20};
+    std::uint32_t max_tile_{}, tile_override_{};
+    std::uint64_t recording_id_{};
 };
 
 }  // namespace btb::enhanced
