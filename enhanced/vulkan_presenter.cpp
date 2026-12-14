@@ -14,6 +14,10 @@
 
 #include "btb/bmp_decoder.hpp"
 
+#if defined(BTB_EMBEDDED_SCENE_SHADERS)
+#include "btb_scene_shaders.hpp"  // generated from shaders/scene.slang at build time
+#endif
+
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
@@ -274,10 +278,17 @@ public:
         if (!vk_ok(vkCreateDevice(vk_.physical, &di, nullptr, &vk_.device), "create Vulkan device", error)) return false;
         vkGetDeviceQueue(vk_.device, vk_.family, 0, &vk_.queue);
         if (!swapchain_.initialize(vk_, surface_, error)) return false;
+#if defined(BTB_EMBEDDED_SCENE_SHADERS)
+        const SceneShaders shaders{shaders::kBlitVS, shaders::kBlitPS, shaders::kMovieVS, shaders::kMoviePS};
+#else
         wchar_t exe[32768]{};
         const auto n = GetModuleFileNameW(nullptr, exe, 32768);
         if (!n || n >= 32768) { error = "Cannot locate the shader directory"; return false; }
-        if (!scene_.initialize(vk_, std::filesystem::path(exe).parent_path() / L"shaders", error)) return false;
+        std::array<std::vector<std::uint32_t>, 4> words;
+        SceneShaders shaders;
+        if (!load_scene_shaders(std::filesystem::path(exe).parent_path() / L"shaders", words, shaders, error)) return false;
+#endif
+        if (!scene_.initialize(vk_, shaders, error)) return false;
         presence_.start();
         error.clear();
         return true;

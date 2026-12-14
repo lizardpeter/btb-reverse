@@ -1,0 +1,20 @@
+# cmake -DOUT=<header> -DNAMES="a;b" -DFILES="a.spv;b.spv" -P embed_spirv.cmake
+# Writes each SPIR-V file as `inline constexpr std::uint32_t k<Name>[]`.
+set(text "#pragma once\n// Generated from SPIR-V by cmake/embed_spirv.cmake. Do not edit.\n#include <cstdint>\nnamespace btb::enhanced::shaders {\n")
+list(LENGTH NAMES count)
+math(EXPR last "${count} - 1")
+foreach(i RANGE 0 ${last})
+    list(GET NAMES ${i} name)
+    list(GET FILES ${i} file)
+    file(READ "${file}" hex HEX)
+    string(LENGTH "${hex}" length)
+    math(EXPR rem "${length} % 8")
+    if(length EQUAL 0 OR NOT rem EQUAL 0)
+        message(FATAL_ERROR "${file} is not SPIR-V")
+    endif()
+    # Little-endian bytes b0 b1 b2 b3 -> 0xb3b2b1b0.
+    string(REGEX REPLACE "(..)(..)(..)(..)" "0x\\4\\3\\2\\1u," words "${hex}")
+    string(APPEND text "inline constexpr std::uint32_t k${name}[] = {${words}};\n")
+endforeach()
+string(APPEND text "}  // namespace btb::enhanced::shaders\n")
+file(WRITE "${OUT}" "${text}")

@@ -48,6 +48,7 @@ public:
     // DirectDraw object or surface exists.
     [[nodiscard]] bool initialize_packed(HWND,Win32FrameOutput&,std::string&);
     [[nodiscard]] bool packed_mode()const noexcept{return scene_!=nullptr;}
+    [[nodiscard]] FrameScene* scene() const noexcept{return scene_;}
     [[nodiscard]] bool capture_current_frame(display::PackedFrameSnapshot& p,std::string& error){return capture_surface(p,error);}
     [[nodiscard]] bool write_native_global_movie(const bink32_recovered::BinkNativeYuVaFrame&,std::string&);
     [[nodiscard]] bool restore_last_composed_frame(std::string& error);

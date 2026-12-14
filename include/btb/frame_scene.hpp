@@ -41,6 +41,18 @@ public:
     // blit_bink_yuva_to_surface.
     virtual bool write_yuva(const bink32_recovered::BinkNativeYuVaFrame& frame,
                             std::string& error) = 0;
+    // Movie surfaces: an activity movie (Spud Skate, Fireworks, walkthrough)
+    // decodes into its own surface, which keeps its pixels between frames
+    // (each Bink frame alpha-blends over the previous one), and is then
+    // copied into the frame. 0 is never a valid surface.
+    using Surface = std::uint32_t;
+    virtual Surface create_surface(int width, int height, std::string& error) = 0;  // black
+    virtual Surface duplicate_surface(Surface source, std::string& error) = 0;
+    virtual bool write_surface(Surface surface, const bink32_recovered::BinkNativeYuVaFrame& frame,
+                               std::string& error) = 0;  // at (0, 0), blended like write_yuva
+    virtual bool draw_surface(Surface surface, int x, int y, std::string& error) = 0;  // opaque copy
+    virtual void release_surface(Surface surface) noexcept = 0;
+
     virtual void save(Slot slot) = 0;                 // frame -> slot
     virtual bool restore(Slot slot) = 0;              // slot -> frame; false if empty
     virtual void copy(Slot from, Slot to) = 0;        // slot -> slot (empty copies empty)

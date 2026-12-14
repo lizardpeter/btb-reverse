@@ -19,20 +19,22 @@ frames, and the cursor. In the enhanced build each one is Vulkan work on a
 - saved frames are GPU image copies, so underlays and the last frame never
   leave the GPU;
 - native Bink frames are uploaded as Y/U/V/A planes and converted with the
-  original integer BT.601 math and alpha blend in a fragment shader;
+  original integer BT.601 math and alpha blend in a fragment shader, either
+  straight into the frame (full-screen movies) or into a GPU movie surface
+  that keeps its pixels between frames and is copied into the frame
+  (Spud Skate, Fireworks, walkthrough clips);
 - the frame is then scaled to the window by the presenter
   (`vulkan_presenter.cpp`).
 
 There is no CPU frame composition and no per-frame frame upload. The CPU
-touches pixels only for movie surfaces that the original decodes into their
-own surface (activity movies), uploaded once per decoded frame, and for
-printing.
+only decodes (BMP files once, Bink streams per frame) and reads the frame
+back when printing.
 
 `include/btb/frame_scene.hpp` defines these operations;
 `include/btb/cpu_frame_scene.hpp` is the CPU reference implementation. The
 differential test `vulkan_scene_test.cpp` runs hundreds of random clears,
 keyed/opaque/clipped blits, movie writes, alpha-blended Bink frames,
-saved-frame copies and the cursor overlay on both, and requires every pixel
+movie surfaces, saved-frame copies and the cursor overlay on both, and requires every pixel
 to match. CI runs it on Mesa's software Vulkan driver with the validation
 and synchronization layers enabled.
 
@@ -47,7 +49,8 @@ cmake --build build/enhanced --config Release --target btb_game_enhanced
 build/enhanced/Release/btb_game_enhanced.exe --native-original "C:\Games\Bob Builds a Park"
 ```
 
-The compiled shaders are copied next to the executable in `shaders/`.
+The shaders are compiled from `shaders/scene.slang` and built into the
+executable, so `btb_game_enhanced.exe` is the only file needed.
 `Launch.cmd` sets a few defaults for the current session only.
 
 ## Window and display
