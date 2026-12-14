@@ -165,11 +165,17 @@ bool VulkanScene::create_pipelines(const std::filesystem::path& shaders, std::st
             assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
             VkViewport viewport{0, 0, float(kWidth), float(kHeight), 0, 1};
             VkRect2D scissor{{0, 0}, {kWidth, kHeight}};
+            (void)viewport;
+            (void)scissor;
             VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
             vp.viewportCount = 1;
-            vp.pViewports = &viewport;
             vp.scissorCount = 1;
-            vp.pScissors = &scissor;
+            // The 640x480 viewport is set per pass; the scissor is the
+            // target's size (movie surfaces are smaller than the frame).
+            const VkDynamicState dynamic_states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+            VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+            dynamic.dynamicStateCount = 2;
+            dynamic.pDynamicStates = dynamic_states;
             VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
             raster.polygonMode = VK_POLYGON_MODE_FILL;
             raster.cullMode = VK_CULL_MODE_NONE;
@@ -196,6 +202,7 @@ bool VulkanScene::create_pipelines(const std::filesystem::path& shaders, std::st
             info.pRasterizationState = &raster;
             info.pMultisampleState = &ms;
             info.pColorBlendState = &blend;
+            info.pDynamicState = &dynamic;
             info.layout = pl;
             ok = vk_ok(vkCreateGraphicsPipelines(vk_.device, VK_NULL_HANDLE, 1, &info, nullptr, &out),
                        "create pipeline", error);
@@ -248,6 +255,29 @@ bool VulkanScene::initialize(const VulkanDevice& device, const std::filesystem::
     for (auto& slot : slots_)
         if (!create_image(slot, kWidth, kHeight, kFormat,
                           VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, error)) return false;
+    // Bink planes at the largest movie size; smaller frames use the corner.
+    const std::uint32_t dims[4][2] = {{kWidth, kHeight}, {kWidth / 2, kHeight / 2}, {kWidth / 2, kHeight / 2},
+                                      {kWidth, kHeight}};
+    for (int i = 0; i < 4; ++i)
+        if (!create_image(planes_[i], dims[i][0], dims[i][1], VK_FORMAT_R8_UNORM,
+                          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, error)) return false;
+    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+    alloc.descriptorPool = movie_descriptors_;
+    alloc.descriptorSetCount = 1;
+    alloc.pSetLayouts = &movie_layout_;
+    if (!vk_ok(vkAllocateDescriptorSets(vk_.device, &alloc, &movie_set_), "movie descriptor", error)) return false;
+    VkDescriptorImageInfo images[5]{};
+    VkWriteDescriptorSet writes[5]{};
+    for (std::uint32_t i = 0; i < 5; ++i) {
+        images[i] = {VK_NULL_HANDLE, i < 4 ? planes_[i].view : backdrop_.view, VK_IMAGE_LAYOUT_GENERAL};
+        writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        writes[i].dstSet = movie_set_;
+        writes[i].dstBinding = i;
+        writes[i].descriptorCount = 1;
+        writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+        writes[i].pImageInfo = &images[i];
+    }
+    vkUpdateDescriptorSets(vk_.device, 5, writes, 0, nullptr);
     // A defined, black frame like the CPU scene's initial state.
     if (!clear(0, error)) return false;
     return submit(error) && wait(error);
@@ -257,6 +287,10 @@ void VulkanScene::shutdown() noexcept {
     if (!vk_.device) return;
     vkDeviceWaitIdle(vk_.device);
     release_bitmaps();
+    for (auto& [id, image] : surfaces_) destroy(image);
+    surfaces_.clear();
+    for (auto& image : retired_images_) destroy(image);
+    retired_images_.clear();
     for (auto& p : planes_) destroy(p);
     for (auto& s : slots_) destroy(s);
     slot_valid_ = {};
@@ -287,7 +321,7 @@ void VulkanScene::shutdown() noexcept {
     pool_ = VK_NULL_HANDLE;
     cmd_ = VK_NULL_HANDLE;
     recording_ = in_flight_ = false;
-    pass_ = Pass::None;
+    target_ = nullptr;
     vk_ = {};
 }
 
@@ -300,6 +334,10 @@ bool VulkanScene::wait(std::string& error) {
     }
     for (auto& b : retired_staging_) destroy(b);
     retired_staging_.clear();
+    if (!recording_) {
+        for (auto& image : retired_images_) destroy(image);
+        retired_images_.clear();
+    }
     staging_used_ = 0;
     return true;
 }
@@ -327,27 +365,32 @@ void VulkanScene::barrier() {
 }
 
 void VulkanScene::end_pass() {
-    if (pass_ == Pass::None) return;
+    if (!target_) return;
     vkCmdEndRendering(cmd_);
-    pass_ = Pass::None;
+    target_ = nullptr;
     barrier();
 }
 
-void VulkanScene::begin_pass(Pass pass) {
-    if (pass_ == pass) return;
+void VulkanScene::begin_pass(const Image& target) {
+    if (target_ == &target) return;
     end_pass();
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-    color.imageView = pass == Pass::Frame ? frame_.view : overlay_.view;
+    color.imageView = target.view;
     color.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
     color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
-    info.renderArea = {{0, 0}, {kWidth, kHeight}};
+    info.renderArea = {{0, 0}, {target.width, target.height}};
     info.layerCount = 1;
     info.colorAttachmentCount = 1;
     info.pColorAttachments = &color;
     vkCmdBeginRendering(cmd_, &info);
-    pass_ = pass;
+    // Frame pixel coordinates map through a 640x480 viewport on every target.
+    const VkViewport viewport{0, 0, float(kWidth), float(kHeight), 0, 1};
+    const VkRect2D scissor{{0, 0}, {target.width, target.height}};
+    vkCmdSetViewport(cmd_, 0, 1, &viewport);
+    vkCmdSetScissor(cmd_, 0, 1, &scissor);
+    target_ = &target;
 }
 
 bool VulkanScene::stage(const void* bytes, VkDeviceSize size, VkDeviceSize& offset, std::string& error) {
@@ -380,10 +423,12 @@ void VulkanScene::upload(const Image& image, VkDeviceSize offset, std::uint32_t 
     barrier();
 }
 
-void VulkanScene::copy_image(const Image& from, const Image& to, std::uint32_t w, std::uint32_t h) {
+void VulkanScene::copy_image(const Image& from, const Image& to, std::uint32_t w, std::uint32_t h,
+                             std::int32_t x, std::int32_t y) {
     end_pass();
     VkImageCopy region{};
     region.srcSubresource = region.dstSubresource = kLayers;
+    region.dstOffset = {x, y, 0};
     region.extent = {w, h, 1};
     vkCmdCopyImage(cmd_, from.image, VK_IMAGE_LAYOUT_GENERAL, to.image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
     barrier();
@@ -443,7 +488,7 @@ bool VulkanScene::texture(const full_game::ResolvedDraw& draw, const Texture*& o
     return true;
 }
 
-bool VulkanScene::record_blit(Pass pass, const full_game::ResolvedDraw& draw, std::string& error) {
+bool VulkanScene::record_blit(const Image& target, const full_game::ResolvedDraw& draw, std::string& error) {
     if (!begin(error)) return false;
     const Texture* t = nullptr;
     if (!texture(draw, t, error)) return false;
@@ -458,7 +503,7 @@ bool VulkanScene::record_blit(Pass pass, const full_game::ResolvedDraw& draw, st
     const auto c = full_game::retail_clip_blt_to_rect(src, d.x, d.y,
                                                       d.destination_clip.value_or(full_game::Rect{0, 0, 640, 480}));
     if (!c.visible) return true;
-    begin_pass(pass);
+    begin_pass(target);
     BlitConstants k{{c.destination.left, c.destination.top, c.destination.right, c.destination.bottom},
                     {c.source.left, c.source.top}, d.color_keyed ? 1 : 0, 0};
     vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, blit_pipeline_);
@@ -470,7 +515,7 @@ bool VulkanScene::record_blit(Pass pass, const full_game::ResolvedDraw& draw, st
 }
 
 bool VulkanScene::draw(const full_game::ResolvedDraw& draw, std::string& error) {
-    return record_blit(Pass::Frame, draw, error);
+    return record_blit(frame_, draw, error);
 }
 
 bool VulkanScene::write_pixels(const display::PackedFrameSnapshot& p, int x, int y, std::string& error) {
@@ -488,8 +533,9 @@ bool VulkanScene::write_pixels(const display::PackedFrameSnapshot& p, int x, int
     return true;
 }
 
-bool VulkanScene::write_yuva(const bink32_recovered::BinkNativeYuVaFrame& f, std::string& error) {
-    if (!f.width || !f.height || f.width > 640 || f.height > 480) {
+bool VulkanScene::record_movie(const Image& target, const bink32_recovered::BinkNativeYuVaFrame& f,
+                               std::string& error) {
+    if (!f.width || !f.height || f.width > target.width || f.height > target.height) {
         error = "invalid native movie geometry"; return false;
     }
     const auto cw = (f.width + 1) / 2, ch = (f.height + 1) / 2;
@@ -498,45 +544,17 @@ bool VulkanScene::write_yuva(const bink32_recovered::BinkNativeYuVaFrame& f, std
         error = "native movie planes have the wrong size"; return false;
     }
     if (!begin(error)) return false;
-    if (planes_[0].width != f.width || planes_[0].height != f.height) {
-        // A new movie size: the old plane images may still be referenced.
-        if (planes_[0].image && (!submit(error) || !wait(error) || !begin(error))) return false;
-        for (auto& p : planes_) destroy(p);
-        if (movie_set_) vkResetDescriptorPool(vk_.device, movie_descriptors_, 0);
-        movie_set_ = VK_NULL_HANDLE;
-        const std::uint32_t dims[4][2] = {{std::uint32_t(f.width), std::uint32_t(f.height)},
-                                          {std::uint32_t(cw), std::uint32_t(ch)},
-                                          {std::uint32_t(cw), std::uint32_t(ch)},
-                                          {std::uint32_t(f.width), std::uint32_t(f.height)}};
-        for (int i = 0; i < 4; ++i)
-            if (!create_image(planes_[i], dims[i][0], dims[i][1], VK_FORMAT_R8_UNORM,
-                              VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, error)) return false;
-        VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-        alloc.descriptorPool = movie_descriptors_;
-        alloc.descriptorSetCount = 1;
-        alloc.pSetLayouts = &movie_layout_;
-        if (!vk_ok(vkAllocateDescriptorSets(vk_.device, &alloc, &movie_set_), "movie descriptor", error)) return false;
-        VkDescriptorImageInfo images[5]{};
-        VkWriteDescriptorSet writes[5]{};
-        for (std::uint32_t i = 0; i < 5; ++i) {
-            images[i] = {VK_NULL_HANDLE, i < 4 ? planes_[i].view : backdrop_.view, VK_IMAGE_LAYOUT_GENERAL};
-            writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-            writes[i].dstSet = movie_set_;
-            writes[i].dstBinding = i;
-            writes[i].descriptorCount = 1;
-            writes[i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-            writes[i].pImageInfo = &images[i];
-        }
-        vkUpdateDescriptorSets(vk_.device, 5, writes, 0, nullptr);
-    }
+    end_pass();
+    const std::uint32_t widths[4] = {std::uint32_t(f.width), std::uint32_t(cw), std::uint32_t(cw), std::uint32_t(f.width)};
+    const std::uint32_t heights[4] = {std::uint32_t(f.height), std::uint32_t(ch), std::uint32_t(ch), std::uint32_t(f.height)};
     for (int i = 0; i < 4; ++i) {
         VkDeviceSize offset = 0;
         if (!stage(f.planes[i].data(), f.planes[i].size(), offset, error)) return false;
-        upload(planes_[i], offset, 0, 0, planes_[i].width, planes_[i].height);
+        upload(planes_[i], offset, 0, 0, widths[i], heights[i]);
     }
-    // The shader blends over the frame as it was before this movie frame.
-    copy_image(frame_, backdrop_, std::uint32_t(f.width), std::uint32_t(f.height));
-    begin_pass(Pass::Frame);
+    // The shader blends over the target as it was before this movie frame.
+    copy_image(target, backdrop_, std::uint32_t(f.width), std::uint32_t(f.height));
+    begin_pass(target);
     MovieConstants k{{0, 0, int(f.width), int(f.height)}};
     vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, movie_pipeline_);
     vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, movie_pipeline_layout_, 0, 1, &movie_set_, 0,
@@ -546,6 +564,72 @@ bool VulkanScene::write_yuva(const bink32_recovered::BinkNativeYuVaFrame& f, std
     vkCmdDraw(cmd_, 4, 1, 0, 0);
     end_pass();
     return true;
+}
+
+bool VulkanScene::write_yuva(const bink32_recovered::BinkNativeYuVaFrame& f, std::string& error) {
+    return record_movie(frame_, f, error);
+}
+
+bool VulkanScene::create_surface_image(Image& out, std::uint32_t w, std::uint32_t h, std::string& error) {
+    return create_image(out, w, h, kFormat,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_DST_BIT, error);
+}
+
+full_game::FrameScene::Surface VulkanScene::create_surface(int width, int height, std::string& error) {
+    if (width <= 0 || height <= 0 || width > int(kWidth) || height > int(kHeight)) {
+        error = "invalid movie surface size"; return 0;
+    }
+    Image image{};
+    if (!create_surface_image(image, std::uint32_t(width), std::uint32_t(height), error)) { destroy(image); return 0; }
+    // Black, like a freshly allocated CPU movie surface.
+    end_pass();
+    const VkClearColorValue black{};
+    vkCmdClearColorImage(cmd_, image.image, VK_IMAGE_LAYOUT_GENERAL, &black, 1, &kRange);
+    barrier();
+    surfaces_.emplace(next_surface_, image);
+    error.clear();
+    return next_surface_++;
+}
+
+full_game::FrameScene::Surface VulkanScene::duplicate_surface(Surface source, std::string& error) {
+    const auto it = surfaces_.find(source);
+    if (it == surfaces_.end()) { error = "unknown movie surface"; return 0; }
+    const auto w = it->second.width, h = it->second.height;
+    Image image{};
+    if (!create_surface_image(image, w, h, error)) { destroy(image); return 0; }
+    copy_image(surfaces_.at(source), image, w, h);
+    surfaces_.emplace(next_surface_, image);
+    error.clear();
+    return next_surface_++;
+}
+
+bool VulkanScene::write_surface(Surface surface, const bink32_recovered::BinkNativeYuVaFrame& f, std::string& error) {
+    const auto it = surfaces_.find(surface);
+    if (it == surfaces_.end()) { error = "unknown movie surface"; return false; }
+    return record_movie(it->second, f, error);
+}
+
+bool VulkanScene::draw_surface(Surface surface, int x, int y, std::string& error) {
+    const auto it = surfaces_.find(surface);
+    if (it == surfaces_.end()) { error = "unknown movie surface"; return false; }
+    const auto& image = it->second;
+    if (x < 0 || y < 0 || x > 640 || y > 480 || image.width > std::uint32_t(640 - x) ||
+        image.height > std::uint32_t(480 - y)) {
+        error = "movie pixels outside the frame"; return false;
+    }
+    if (!begin(error)) return false;
+    copy_image(image, frame_, image.width, image.height, x, y);
+    return true;
+}
+
+void VulkanScene::release_surface(Surface surface) noexcept {
+    const auto it = surfaces_.find(surface);
+    if (it == surfaces_.end() || !vk_.device) return;
+    // Recorded or in-flight commands may still use it: destroy it after the
+    // next completed submission.
+    retired_images_.push_back(it->second);
+    surfaces_.erase(it);
 }
 
 void VulkanScene::save(Slot s) {
@@ -578,7 +662,7 @@ bool VulkanScene::compose_overlay(Slot base, const full_game::ResolvedDraw& draw
     if (!has(base)) { error = "overlay base frame missing"; return false; }
     if (!begin(error)) return false;
     copy_image(slot_image(base), overlay_);
-    return record_blit(Pass::Overlay, draw, error);
+    return record_blit(overlay_, draw, error);
 }
 
 bool VulkanScene::submit(std::string& error) {

@@ -3,6 +3,7 @@
 #include "btb/bink32_surface_convert.hpp"
 #include "btb/bmp_decoder.hpp"
 #include "btb/frame_scene.hpp"
+#include "btb/native_movie_pixels.hpp"
 #include "btb/packed_scene.hpp"
 
 #include <array>
@@ -16,6 +17,8 @@ class CpuFrameScene final : public FrameScene {
     PackedScene scene_{};
     std::array<display::PackedFrameSnapshot, kSlots> slots_{};
     std::unordered_map<std::filesystem::path, Bitmap> bitmaps_{};
+    std::unordered_map<Surface, NativeMoviePixels> surfaces_{};
+    Surface next_surface_{1};
 
     display::PackedFrameSnapshot& slot(Slot s) { return slots_[static_cast<std::size_t>(s)]; }
     const display::PackedFrameSnapshot& slot(Slot s) const { return slots_[static_cast<std::size_t>(s)]; }
@@ -58,6 +61,32 @@ public:
         }
         error.clear(); return true;
     }
+    Surface create_surface(int width, int height, std::string& error) override {
+        NativeMoviePixels p;
+        if (!p.allocate(width, height)) { error = "invalid movie surface size"; return 0; }
+        surfaces_.emplace(next_surface_, std::move(p));
+        error.clear();
+        return next_surface_++;
+    }
+    Surface duplicate_surface(Surface source, std::string& error) override {
+        const auto it = surfaces_.find(source);
+        if (it == surfaces_.end()) { error = "unknown movie surface"; return 0; }
+        surfaces_.emplace(next_surface_, it->second);
+        error.clear();
+        return next_surface_++;
+    }
+    bool write_surface(Surface surface, const bink32_recovered::BinkNativeYuVaFrame& frame, std::string& error) override {
+        const auto it = surfaces_.find(surface);
+        if (it == surfaces_.end() || !it->second.write(frame)) { error = "movie surface write failed"; return false; }
+        error.clear(); return true;
+    }
+    bool draw_surface(Surface surface, int x, int y, std::string& error) override {
+        const auto it = surfaces_.find(surface);
+        if (it == surfaces_.end()) { error = "unknown movie surface"; return false; }
+        return write_pixels(it->second.snapshot(), x, y, error);
+    }
+    void release_surface(Surface surface) noexcept override { surfaces_.erase(surface); }
+
     void save(Slot s) override { slot(s) = scene_.frame(); }
     bool restore(Slot s) override { return has(s) && scene_.restore(slot(s)); }
     void copy(Slot from, Slot to) override { slot(to) = slot(from); }

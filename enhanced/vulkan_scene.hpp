@@ -47,6 +47,12 @@ public:
     bool write_pixels(const display::PackedFrameSnapshot& pixels, int x, int y,
                       std::string& error) override;
     bool write_yuva(const bink32_recovered::BinkNativeYuVaFrame& frame, std::string& error) override;
+    Surface create_surface(int width, int height, std::string& error) override;
+    Surface duplicate_surface(Surface source, std::string& error) override;
+    bool write_surface(Surface surface, const bink32_recovered::BinkNativeYuVaFrame& frame,
+                       std::string& error) override;
+    bool draw_surface(Surface surface, int x, int y, std::string& error) override;
+    void release_surface(Surface surface) noexcept override;
     void save(Slot slot) override;
     bool restore(Slot slot) override;
     void copy(Slot from, Slot to) override;
@@ -84,7 +90,6 @@ private:
         void* mapped{};
         VkDeviceSize size{};
     };
-    enum class Pass { None, Frame, Overlay };
 
     bool create_image(Image& out, std::uint32_t w, std::uint32_t h, VkFormat format,
                       VkImageUsageFlags usage, std::string& error);
@@ -95,15 +100,18 @@ private:
     bool create_pipelines(const std::filesystem::path& shaders, std::string& error);
     bool begin(std::string& error);
     void end_pass();
-    void begin_pass(Pass pass);
+    void begin_pass(const Image& target);
     void barrier();
     // Copy bytes into the staging ring; returns its buffer offset.
     bool stage(const void* bytes, VkDeviceSize size, VkDeviceSize& offset, std::string& error);
     void upload(const Image& image, VkDeviceSize offset, std::uint32_t x, std::uint32_t y,
                 std::uint32_t w, std::uint32_t h);
-    void copy_image(const Image& from, const Image& to, std::uint32_t w = kWidth, std::uint32_t h = kHeight);
+    void copy_image(const Image& from, const Image& to, std::uint32_t w = kWidth, std::uint32_t h = kHeight,
+                    std::int32_t x = 0, std::int32_t y = 0);
+    bool record_movie(const Image& target, const bink32_recovered::BinkNativeYuVaFrame& frame, std::string& error);
+    bool create_surface_image(Image& out, std::uint32_t w, std::uint32_t h, std::string& error);
     bool texture(const full_game::ResolvedDraw& draw, const Texture*& out, std::string& error);
-    bool record_blit(Pass pass, const full_game::ResolvedDraw& draw, std::string& error);
+    bool record_blit(const Image& target, const full_game::ResolvedDraw& draw, std::string& error);
     bool wait(std::string& error);
     bool read_image(const Image& image, display::PackedFrameSnapshot& out, std::string& error);
     Image& slot_image(Slot s) { return slots_[static_cast<std::size_t>(s)]; }
@@ -113,13 +121,16 @@ private:
     VkCommandBuffer cmd_{};
     VkFence fence_{};
     bool recording_{}, in_flight_{};
-    Pass pass_{Pass::None};
+    const Image* target_{};  // open render pass
     std::uint64_t submissions_{};
 
     Image frame_{}, overlay_{}, backdrop_{};
     std::array<Image, kSlots> slots_{};
     std::array<bool, kSlots> slot_valid_{};
-    std::array<Image, 4> planes_{};  // Y, U, V, A of the current movie size
+    std::array<Image, 4> planes_{};  // Y, U, V, A at the largest movie size
+    std::unordered_map<Surface, Image> surfaces_{};
+    std::vector<Image> retired_images_{};
+    Surface next_surface_{1};
     VkDescriptorSet movie_set_{};
 
     Buffer staging_{};

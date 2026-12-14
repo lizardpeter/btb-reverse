@@ -129,9 +129,61 @@ int main(int argc, char** argv) {
     }
     auto rnd = [&](int lo, int hi) { return lo + int(rng() % unsigned(hi - lo + 1)); };
 
+    auto random_frame = [&](std::size_t max_w, std::size_t max_h, bool full) {
+        btb::bink32_recovered::BinkNativeYuVaFrame f;
+        f.width = full ? max_w : std::size_t(rnd(1, int(max_w)));
+        f.height = full ? max_h : std::size_t(rnd(1, int(max_h)));
+        const auto cw = (f.width + 1) / 2, ch = (f.height + 1) / 2;
+        const std::size_t n[4] = {f.width * f.height, cw * ch, cw * ch, f.width * f.height};
+        const int alpha_mode = rnd(0, 2);  // opaque, mixed, mostly transparent
+        for (int i = 0; i < 4; ++i) {
+            f.planes[i].resize(n[i]);
+            for (auto& v : f.planes[i]) v = std::uint8_t(rng());
+        }
+        for (auto& a : f.planes[3])
+            a = alpha_mode == 0 ? 255 : alpha_mode == 1 ? std::uint8_t(rng()) : (rng() % 4 ? 0 : 255);
+        return f;
+    };
+    // Movie surfaces: CPU id -> GPU id, with their sizes.
+    struct Movie { FrameScene::Surface cpu, gpu; int w, h; };
+    std::vector<Movie> movies;
+
     int failures = 0, steps = 0;
-    for (int step = 0; step < 400 && !failures; ++step, ++steps) {
-        const int op = rnd(0, 99);
+    for (int step = 0; step < 600 && !failures; ++step, ++steps) {
+        int op = rnd(0, 119);
+        if (op >= 100) {
+            const int m = op - 100;
+            op = 1000;
+            if (movies.empty() || m < 3) {
+                const int w = rnd(1, 640), h = rnd(1, 480);
+                const auto a = cpu.create_surface(w, h, error), b = gpu.create_surface(w, h, error);
+                if (!a || !b) { std::fprintf(stderr, "create_surface: %s\n", error.c_str()); ++failures; break; }
+                movies.push_back({a, b, w, h});
+            } else if (m < 4) {
+                auto src = movies[std::size_t(rnd(0, int(movies.size()) - 1))];
+                const auto a = cpu.duplicate_surface(src.cpu, error), b = gpu.duplicate_surface(src.gpu, error);
+                if (!a || !b) { std::fprintf(stderr, "duplicate_surface: %s\n", error.c_str()); ++failures; break; }
+                movies.push_back({a, b, src.w, src.h});
+            } else if (m < 12) {
+                auto& mv = movies[std::size_t(rnd(0, int(movies.size()) - 1))];
+                const auto f = random_frame(std::size_t(mv.w), std::size_t(mv.h), rnd(0, 1) == 1);
+                if (!cpu.write_surface(mv.cpu, f, error) || !gpu.write_surface(mv.gpu, f, error)) {
+                    std::fprintf(stderr, "write_surface: %s\n", error.c_str()); ++failures; break;
+                }
+            } else if (m < 18) {
+                const auto& mv = movies[std::size_t(rnd(0, int(movies.size()) - 1))];
+                const int x = rnd(0, 640 - mv.w), y = rnd(0, 480 - mv.h);
+                if (!cpu.draw_surface(mv.cpu, x, y, error) || !gpu.draw_surface(mv.gpu, x, y, error)) {
+                    std::fprintf(stderr, "draw_surface: %s\n", error.c_str()); ++failures; break;
+                }
+                failures += compare(cpu, gpu, "draw_surface", step);
+            } else {
+                const auto i = std::size_t(rnd(0, int(movies.size()) - 1));
+                cpu.release_surface(movies[i].cpu); gpu.release_surface(movies[i].gpu);
+                movies.erase(movies.begin() + std::ptrdiff_t(i));
+            }
+            continue;
+        }
         const char* what = "draw";
         if (op < 4) {
             what = "clear";
@@ -166,19 +218,7 @@ int main(int argc, char** argv) {
             cpu.write_pixels(p, x, y, error); gpu.write_pixels(p, x, y, error);
         } else if (op < 84) {
             what = "write_yuva";
-            btb::bink32_recovered::BinkNativeYuVaFrame f;
-            const bool full = rnd(0, 1);
-            f.width = full ? 640 : std::size_t(rnd(1, 640));
-            f.height = full ? 480 : std::size_t(rnd(1, 480));
-            const auto cw = (f.width + 1) / 2, ch = (f.height + 1) / 2;
-            const std::size_t n[4] = {f.width * f.height, cw * ch, cw * ch, f.width * f.height};
-            const int alpha_mode = rnd(0, 2);  // opaque, mixed, mostly transparent
-            for (int i = 0; i < 4; ++i) {
-                f.planes[i].resize(n[i]);
-                for (auto& v : f.planes[i]) v = std::uint8_t(rng());
-            }
-            for (auto& a : f.planes[3])
-                a = alpha_mode == 0 ? 255 : alpha_mode == 1 ? std::uint8_t(rng()) : (rng() % 4 ? 0 : 255);
+            const auto f = random_frame(640, 480, rnd(0, 1) == 1);
             if (!cpu.write_yuva(f, error) || !gpu.write_yuva(f, error)) {
                 std::fprintf(stderr, "step %d write_yuva: %s\n", step, error.c_str()); ++failures;
             }
