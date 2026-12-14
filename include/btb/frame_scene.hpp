@@ -11,6 +11,8 @@
 #include "btb/packed_frame_snapshot.hpp"
 
 #include <cstdint>
+#include <filesystem>
+#include <vector>
 #include <string>
 
 namespace btb::full_game {
@@ -61,6 +63,9 @@ public:
     // CPU copy of the frame (printing). Not used on the per-frame path.
     virtual bool read(display::PackedFrameSnapshot& out, std::string& error) = 0;
     virtual void release_bitmaps() noexcept = 0;
+    // Hint: these bitmap files will be drawn. A renderer may decode and
+    // upload them ahead of time so first use never waits.
+    virtual void preload(std::vector<std::filesystem::path> files) { (void)files; }
 };
 
 }  // namespace btb::full_game

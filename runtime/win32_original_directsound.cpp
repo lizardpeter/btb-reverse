@@ -8,9 +8,14 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <cctype>
 #include <utility>
 
 namespace btb::full_game {
+struct Win32CachedWave {
+    std::vector<std::uint32_t> aligned_format_words{};
+    std::vector<unsigned char> samples{};
+};
 namespace {
 
 std::uint32_t le32(const unsigned char* p) noexcept {
@@ -24,10 +29,13 @@ std::string hr_error(const char* context,HRESULT hr) {
            std::to_string(static_cast<std::uint32_t>(hr))+")";
 }
 
-struct OriginalWave {
-    std::vector<std::uint32_t> aligned_format_words{};
-    std::vector<unsigned char> samples{};
-};
+using OriginalWave=Win32CachedWave;
+
+std::string wave_key(const std::filesystem::path& path) {
+    auto key=path.lexically_normal().generic_string();
+    for(auto& c:key)c=char(std::tolower(static_cast<unsigned char>(c)));
+    return key;
+}
 
 bool read_original_wave(
     const std::filesystem::path& path,
@@ -137,6 +145,7 @@ void Win32OriginalDirectSound::release_buffer(
 }
 
 void Win32OriginalDirectSound::shutdown() noexcept {
+    stop_preload();
     for (auto& slot : slots_) {
         release_buffer(slot);
     }
@@ -181,6 +190,45 @@ bool Win32OriginalDirectSound::initialize(
     return true;
 }
 
+std::shared_ptr<const Win32CachedWave> Win32OriginalDirectSound::wave(
+    const std::filesystem::path& source,std::string& error) {
+    const auto key=wave_key(source);
+    {
+        std::lock_guard lock(waves_mutex_);
+        if(const auto it=waves_.find(key);it!=waves_.end())return it->second;
+    }
+    auto loaded=std::make_shared<Win32CachedWave>();
+    if(!read_original_wave(source,*loaded,error))return nullptr;
+    std::lock_guard lock(waves_mutex_);
+    return waves_.emplace(key,std::move(loaded)).first->second;
+}
+
+void Win32OriginalDirectSound::preload(std::vector<std::filesystem::path> files) {
+    stop_preload();
+    preload_stop_=false;
+    // Read every original WAV in the background (about 200 MB), so no voice,
+    // effect or music track is read from disk when the game first plays it.
+    preload_thread_=std::thread([this,files=std::move(files)] {
+        for(const auto& file:files){
+            if(preload_stop_)return;
+            {
+                std::lock_guard lock(waves_mutex_);
+                if(waves_.contains(wave_key(file)))continue;
+            }
+            auto loaded=std::make_shared<Win32CachedWave>();
+            std::string ignored;  // reported if the game ever plays it
+            if(!read_original_wave(file,*loaded,ignored))continue;
+            std::lock_guard lock(waves_mutex_);
+            waves_.emplace(wave_key(file),std::move(loaded));
+        }
+    });
+}
+
+void Win32OriginalDirectSound::stop_preload() noexcept {
+    preload_stop_=true;
+    if(preload_thread_.joinable())preload_thread_.join();
+}
+
 bool Win32OriginalDirectSound::create_wave_buffer(
     const std::filesystem::path& source,
     IDirectSoundBuffer*& out,std::string& error) {
@@ -190,16 +238,16 @@ bool Win32OriginalDirectSound::create_wave_buffer(
         error="DirectSound8 device is not initialized";
         return false;
     }
-    OriginalWave wave;
-    if (!read_original_wave(source,wave,error)) {
-        return false;
-    }
+    const auto cached=wave(source,error);
+    if(!cached)return false;
+    const auto& wave=*cached;
     DSBUFFERDESC desc{};
     desc.dwSize=sizeof(desc);
     desc.dwFlags=DSBCAPS_CTRLVOLUME|DSBCAPS_GETCURRENTPOSITION2;
     desc.dwBufferBytes=static_cast<DWORD>(wave.samples.size());
-    desc.lpwfxFormat=reinterpret_cast<WAVEFORMATEX*>(
-        wave.aligned_format_words.data());
+    // DSBUFFERDESC takes a non-const format; give it a copy of the shared one.
+    auto format=wave.aligned_format_words;
+    desc.lpwfxFormat=reinterpret_cast<WAVEFORMATEX*>(format.data());
 
     auto hr=sound_->CreateSoundBuffer(&desc,&out,nullptr);
     if (FAILED(hr)) {

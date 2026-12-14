@@ -300,6 +300,12 @@ bool VulkanScene::initialize(const VulkanDevice& device, const SceneShaders& sha
 
 void VulkanScene::shutdown() noexcept {
     if (!vk_.device) return;
+    stop_preload();
+    {
+        std::lock_guard lock(preload_mutex_);
+        preload_ready_.clear();
+        preload_paths_.clear();
+    }
     vkDeviceWaitIdle(vk_.device);
     for (auto& [path, t] : textures_)
         for (auto& tile : t.tiles) destroy_tile(tile);
@@ -573,15 +579,38 @@ bool VulkanScene::create_tile(Tile& tile, std::uint32_t w, std::uint32_t h, std:
     return true;
 }
 
+std::string VulkanScene::preload_key(const std::filesystem::path& path) {
+    auto key = path.lexically_normal().generic_string();
+    for (auto& c : key) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return key;
+}
+
 bool VulkanScene::texture(const full_game::ResolvedDraw& draw, Texture*& out, std::string& error) {
     if (!draw.source.found()) { error = "unresolved bitmap " + draw.original.source_asset; return false; }
-    if (auto it = textures_.find(draw.source.absolute_path); it != textures_.end()) {
+    const auto key = preload_key(draw.source.absolute_path);
+    if (auto it = textures_.find(key); it != textures_.end()) {
         it->second.last_used = recording_id_;
         out = &it->second;
         return true;
     }
+    // Preloaded but not uploaded yet: take it. Not decoded yet: decode now.
     display::DecodedBitmap decoded;
-    if (!display::decode_bmp_file(draw.source.absolute_path, decoded, error)) return false;
+    bool have = false;
+    {
+        std::lock_guard lock(preload_mutex_);
+        if (auto it = preload_ready_.find(key); it != preload_ready_.end()) {
+            decoded = std::move(it->second);
+            preload_ready_.erase(it);
+            have = true;
+        }
+        preload_paths_.erase(key);
+    }
+    if (!have && !display::decode_bmp_file(draw.source.absolute_path, decoded, error)) return false;
+    return add_texture(draw.source.absolute_path, decoded, out, error);
+}
+
+bool VulkanScene::add_texture(const std::filesystem::path& path, display::DecodedBitmap& decoded, Texture*& out,
+                              std::string& error) {
     trim_textures(decoded.bgra.size());
     VkDeviceSize offset = 0;
     if (!stage(decoded.bgra.data(), decoded.bgra.size(), offset, error)) return false;
@@ -627,8 +656,87 @@ bool VulkanScene::texture(const full_game::ResolvedDraw& draw, Texture*& out, st
         vkCmdCopyBufferToImage(cmd_, staging_.buffer, tile.image.image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
     }
     barrier();
-    out = &textures_.emplace(draw.source.absolute_path, std::move(t)).first->second;
+    out = &textures_.emplace(preload_key(path), std::move(t)).first->second;
     return true;
+}
+
+void VulkanScene::preload(std::vector<std::filesystem::path> files) {
+    if (!vk_.device) return;
+    stop_preload();
+    std::lock_guard lock(preload_mutex_);
+    preload_stop_ = false;
+    preload_queue_.clear();
+    for (auto& f : files) {
+        const auto key = preload_key(f);
+        if (preload_paths_.contains(key)) continue;
+        preload_paths_.emplace(key, f);
+        preload_queue_.push_back(std::move(f));
+    }
+    // Largest first: they take longest and would otherwise finish last.
+    std::error_code ec;
+    std::sort(preload_queue_.begin(), preload_queue_.end(), [&](const auto& a, const auto& b) {
+        return std::filesystem::file_size(a, ec) < std::filesystem::file_size(b, ec);
+    });
+    const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 2u, 5u) - 1;
+    for (unsigned i = 0; i < threads; ++i)
+        preload_workers_.emplace_back([this] {
+            std::unique_lock lock(preload_mutex_);
+            while (!preload_stop_ && !preload_queue_.empty()) {
+                auto file = std::move(preload_queue_.back());
+                preload_queue_.pop_back();
+                ++preload_busy_;
+                lock.unlock();
+                display::DecodedBitmap decoded;
+                std::string ignored;  // a failure is reported when the game draws it
+                const bool ok = display::decode_bmp_file(file, decoded, ignored);
+                lock.lock();
+                --preload_busy_;
+                const auto key = preload_key(file);
+                // Skip it if the game already loaded it itself meanwhile.
+                if (ok && preload_paths_.contains(key)) preload_ready_.emplace(key, std::move(decoded));
+            }
+        });
+}
+
+std::size_t VulkanScene::preload_remaining() const {
+    std::lock_guard lock(preload_mutex_);
+    return preload_queue_.size() + preload_busy_ + preload_ready_.size();
+}
+
+void VulkanScene::stop_preload() noexcept {
+    {
+        std::lock_guard lock(preload_mutex_);
+        preload_stop_ = true;
+        preload_queue_.clear();
+    }
+    for (auto& t : preload_workers_)
+        if (t.joinable()) t.join();
+    preload_workers_.clear();
+}
+
+void VulkanScene::upload_preloaded(VkDeviceSize byte_budget) {
+    // A few decoded bitmaps per frame: a bounded copy, never a hitch.
+    VkDeviceSize sent = 0;
+    while (sent < byte_budget && texture_bytes_ < texture_budget_) {
+        std::filesystem::path path;
+        display::DecodedBitmap decoded;
+        {
+            std::lock_guard lock(preload_mutex_);
+            if (preload_ready_.empty()) return;
+            auto it = preload_ready_.begin();
+            const auto p = preload_paths_.find(it->first);
+            if (p == preload_paths_.end()) { preload_ready_.erase(it); continue; }
+            path = p->second;
+            decoded = std::move(it->second);
+            preload_paths_.erase(p);
+            preload_ready_.erase(it);
+        }
+        if (textures_.contains(preload_key(path))) continue;
+        sent += decoded.bgra.size();
+        Texture* t = nullptr;
+        std::string ignored;
+        if (add_texture(path, decoded, t, ignored)) t->last_used = 0;  // not drawn yet: first to evict
+    }
 }
 
 bool VulkanScene::record_blit(const Image& target, const full_game::ResolvedDraw& draw, std::string& error) {
@@ -818,6 +926,8 @@ bool VulkanScene::compose_overlay(Slot base, const full_game::ResolvedDraw& draw
 
 bool VulkanScene::submit(std::string& error) {
     if (!recording_) return true;
+    // About 8 MiB of preloaded bitmaps per frame (~1 ms of copying).
+    upload_preloaded(8u << 20);
     end_pass();
     barrier();
     if (!vk_ok(vkEndCommandBuffer(cmd_), "end scene commands", error)) return false;

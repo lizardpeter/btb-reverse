@@ -166,15 +166,34 @@ AssetResolution OriginalAssetResolver::resolve(
         return {AssetResolutionStatus::InvalidOriginalPath, {},
                 "empty, absolute, drive-qualified or escaping source path"};
     }
+    std::string key;
+    for (const auto& piece : *pieces) {
+        if (!key.empty()) key.push_back('/');
+        for (char c : piece) key.push_back(fold_ascii(c));
+    }
+    {
+        std::lock_guard lock(cache_->mutex);
+        if (const auto it = cache_->found.find(key); it != cache_->found.end()) return it->second;
+    }
+    auto result = resolve_uncached(*pieces);
+    if (result.found()) {
+        std::lock_guard lock(cache_->mutex);
+        cache_->found.emplace(std::move(key), result);
+    }
+    return result;
+}
+
+AssetResolution OriginalAssetResolver::resolve_uncached(
+    const std::vector<std::string>& pieces) const {
 
     auto installed = resolve_below(
-        installed_root_, *pieces, AssetResolutionStatus::FoundInstalled);
+        installed_root_, pieces, AssetResolutionStatus::FoundInstalled);
     if (installed.status != AssetResolutionStatus::Missing || !disc_root_) {
         return installed;
     }
 
     auto disc = resolve_below(
-        *disc_root_, *pieces, AssetResolutionStatus::FoundOnDisc);
+        *disc_root_, pieces, AssetResolutionStatus::FoundOnDisc);
     if (!disc.found()) {
         // Preserve both probes; the second root must not erase why the
         // primary game directory could not supply the original asset.

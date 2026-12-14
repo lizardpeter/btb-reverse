@@ -4,11 +4,16 @@
 // are image copies, native Bink frames are converted in a fragment shader.
 // No CPU frame composition. Platform-neutral: the presenter supplies the
 // device and queue, tests run it headless.
+#include "btb/bmp_decoder.hpp"
 #include "btb/frame_scene.hpp"
 
 #include <vulkan/vulkan.h>
 
 #include <array>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -73,6 +78,10 @@ public:
     [[nodiscard]] bool has(Slot slot) const override;
     bool read(display::PackedFrameSnapshot& out, std::string& error) override;
     void release_bitmaps() noexcept override;
+    // Decodes the files on background threads; submit() uploads the results
+    // a little at a time, so every bitmap is on the GPU before it is needed.
+    void preload(std::vector<std::filesystem::path> files) override;
+    [[nodiscard]] std::size_t preload_remaining() const;
 
     // Presentation. Overlay = a slot with one more bitmap drawn on top
     // (the late-sampled cursor); it never changes the frame or the slots.
@@ -142,6 +151,11 @@ private:
     bool record_movie(const Image& target, const bink32_recovered::BinkNativeYuVaFrame& frame, std::string& error);
     bool create_surface_image(Image& out, std::uint32_t w, std::uint32_t h, std::string& error);
     bool texture(const full_game::ResolvedDraw& draw, Texture*& out, std::string& error);
+    bool add_texture(const std::filesystem::path& path, display::DecodedBitmap& decoded, Texture*& out,
+                     std::string& error);
+    void upload_preloaded(VkDeviceSize byte_budget);
+    void stop_preload() noexcept;
+    static std::string preload_key(const std::filesystem::path& path);
     bool create_tile(Tile& tile, std::uint32_t w, std::uint32_t h, std::string& error);
     void retire(Texture& texture);
     void destroy_tile(Tile& tile) noexcept;
@@ -178,15 +192,26 @@ private:
     VkPipeline blit_pipeline_{}, movie_pipeline_{};
     VkDescriptorPool pool_descriptors_{};
     VkDescriptorPool movie_descriptors_{};
-    std::unordered_map<std::filesystem::path, Texture> textures_{};
+    std::unordered_map<std::string, Texture> textures_{};  // by preload_key()
     std::vector<Tile> retired_tiles_{};
     std::vector<Block> blocks_{};
     VkDeviceSize texture_bytes_{};
-    // Bitmaps stay on the GPU across activities up to this budget (all the
-    // original art is about 410 MiB decoded), least recently used first out.
-    VkDeviceSize texture_budget_{256ull << 20};
+    // All the original art is about 410 MiB decoded: it is preloaded and
+    // stays on the GPU. Past this budget the least recently used goes first.
+    VkDeviceSize texture_budget_{768ull << 20};
     std::uint32_t max_tile_{}, tile_override_{};
     std::uint64_t recording_id_{};
+
+    // Preloading: workers take files from preload_queue_ and put decoded
+    // bitmaps in preload_ready_ (keyed by lower-case path).
+    mutable std::mutex preload_mutex_;
+    std::condition_variable preload_wake_;
+    std::vector<std::filesystem::path> preload_queue_;
+    std::unordered_map<std::string, display::DecodedBitmap> preload_ready_;
+    std::unordered_map<std::string, std::filesystem::path> preload_paths_;  // key -> real path
+    std::vector<std::thread> preload_workers_;
+    std::size_t preload_busy_{};
+    bool preload_stop_{};
 };
 
 }  // namespace btb::enhanced
