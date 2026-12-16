@@ -6,7 +6,7 @@ int main(){
     if(scene.valid()||!scene.initialize()||!scene.valid())return 1;
     scene.clear(0x00010203);
     const std::array<std::uint8_t,16> pixels{0,0,255,0,255,0,255,0,255,0,0,0,0,255,0,0};
-    Draw d{"fixture",31,31,{},true};
+    Draw d{BitmapRef::load("fixture"),31,31,{},true};
     if(!scene.blit(pixels,2,2,d))return 2;
     auto pixel=[&](unsigned x,unsigned y){std::uint32_t p;std::memcpy(&p,scene.frame().pixels.data()+4*(y*640+x),4);return p;};
     if(pixel(31,31)!=0xff0000||pixel(32,31)!=0x010203||pixel(31,32)!=0xff||pixel(32,32)!=0xff00)return 3;
