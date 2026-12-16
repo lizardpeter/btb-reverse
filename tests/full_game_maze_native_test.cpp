@@ -152,12 +152,12 @@ int main() {
         auto frame=game.advance({.elapsed_centiseconds=100});
         assert(frame.kind==fg::FrameKind::ActivityUpdated);
         const auto& d=frame.effects.draws;
-        assert(d[0].source_asset=="Data\\SubGameMaze\\MID_MAZE.bmp"&&!d[0].color_keyed);
-        assert(d[1].source_asset=="Data\\SubGameMaze\\box.bmp"&&d[1].color_keyed);
-        assert(d[2].source_asset=="Data\\SubGameMaze\\box.bmp");
-        assert(d[3].source_asset=="Data\\SubGameMaze\\player.bmp");
+        assert(d[0].bitmap.name()=="Data\\SubGameMaze\\MID_MAZE.bmp"&&!d[0].color_keyed);
+        assert(d[1].bitmap.name()=="Data\\SubGameMaze\\box.bmp"&&d[1].color_keyed);
+        assert(d[2].bitmap.name()=="Data\\SubGameMaze\\box.bmp");
+        assert(d[3].bitmap.name()=="Data\\SubGameMaze\\player.bmp");
         assert(d[3].x==182&&d[3].y==203);       // ftol(x-65), ftol(y-64)
-        assert(d[4].source_asset=="Data\\SubGameSpudMaze\\timer.bmp");
+        assert(d[4].bitmap.name()=="Data\\SubGameSpudMaze\\timer.bmp");
         // Engine loop every frame, then music 5, StopAll and the intro voice.
         std::size_t loop=99,music=99,stop=99,voice=99;
         const auto& audio=frame.effects.audio;
@@ -289,7 +289,7 @@ int main() {
             if(sliding&&g.sliding) {
                 ++slides;
                 for(const auto& d:f.effects.draws)
-                    assert(d.source_asset!="Data\\SubGameMaze\\player.bmp");
+                    assert(d.bitmap.name()!="Data\\SubGameMaze\\player.bmp");
             }
             assert(t<5000);
         }
@@ -317,7 +317,7 @@ int main() {
         assert(second->state().facing==3&&second->state().screen==1);
         const auto first=again.advance({.elapsed_centiseconds=100});
         for(const auto& d:first.effects.draws)
-            if(d.source_asset=="Data\\SubGameMaze\\player.bmp")
+            if(d.bitmap.name()=="Data\\SubGameMaze\\player.bmp")
                 assert(d.source_rectangle&&d.source_rectangle->top==3*128);
     }
     fs::remove_all(root);

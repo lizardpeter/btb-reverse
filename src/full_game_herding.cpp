@@ -38,6 +38,12 @@ std::optional<Rect> as_rect(const std::optional<std::array<int,4>>& r) {
     return Rect{(*r)[0],(*r)[1],(*r)[2],(*r)[3]};
 }
 
+// Pets Corner's loaded surfaces (registered once, then by index).
+BitmapRef surface_bitmap(hr::Surface s) {
+    static BitmapTable table;
+    return table.get(static_cast<std::size_t>(s),0,[&]{return surface_name(s);});
+}
+
 class FrameHost final : public hr::Host {
 public:
     FrameHost(retail::OriginalRetailRandom& random,const ActivityFrameInput& input,ActivityFrameOutput& out)
@@ -46,11 +52,11 @@ public:
     int rand() override { return random_.next_rand(); }
     void blt_fast(hr::Surface s,int x,int y,const std::optional<std::array<int,4>>& r,bool keyed) override {
         if(r && ((*r)[2]<=(*r)[0]||(*r)[3]<=(*r)[1]))return;   // BltFast refuses it
-        out_.draws.push_back({surface_name(s),x,y,as_rect(r),keyed});
+        out_.draws.push_back({surface_bitmap(s),x,y,as_rect(r),keyed});
     }
     void blit_clipped(hr::Surface s,int x,int y,const std::optional<std::array<int,4>>& r) override {
         if(s==hr::Surface::None)return;
-        out_.draws.push_back({surface_name(s),x,y,as_rect(r),true,Rect{0,0,640,480}});
+        out_.draws.push_back({surface_bitmap(s),x,y,as_rect(r),true,Rect{0,0,640,480}});
     }
     void play(int id,int priority,int sound_class,bool interruptible) override {
         submit({AudioOperation::ManagedSoundId,{},id,priority,sound_class,interruptible});

@@ -11,7 +11,7 @@ namespace btb::full_game {
 // Source-file-backed independent Bink1 streams. Never synthesizes frames.
 class Win32NativeFireworksMovieBank final {
 public:
- explicit Win32NativeFireworksMovieBank(Win32OriginalDirectDraw& d):draw_(d){}
+ explicit Win32NativeFireworksMovieBank(Win32GameRenderer& d):draw_(d){}
  ~Win32NativeFireworksMovieBank();
  bool open(const std::filesystem::path&,std::string&);
  bool decode_frame(std::size_t,bool&,std::string&);
@@ -25,7 +25,7 @@ private:
  struct Cue {std::size_t index;int x,y;std::optional<Win32NativeMovieSurface> frozen{};};
  void release_cues() noexcept;
  bool freeze_earlier(std::size_t,std::string&);
- Win32OriginalDirectDraw& draw_;
+ Win32GameRenderer& draw_;
  std::array<std::optional<btb::bink32_recovered::BinkNativeVideoStream>,23> streams_{};
  std::array<Win32NativeMovieSurface,23> surfaces_{};
  std::array<std::uint32_t,23> width_{},height_{};
@@ -36,9 +36,9 @@ private:
 };
 class Win32HybridFireworksMovieBank final {
 public:
- Win32HybridFireworksMovieBank(Win32OriginalDirectDraw& d,
+ Win32HybridFireworksMovieBank(Win32GameRenderer& d,
                               std::filesystem::path root,bool enabled)
-  :native_(d),retail_(d,std::move(root)),enabled_(sizeof(void*)==8||enabled){}
+  :native_(d),retail_(d.directdraw(),std::move(root)),enabled_(sizeof(void*)==8||enabled){}
  bool open(const std::filesystem::path&,std::string&);
  bool restart(std::size_t,std::string&);
  bool close(std::string&);

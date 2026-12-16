@@ -204,7 +204,7 @@ data\subgamegolf\wendy.bmp
     const auto first_draw=root.advance({});
     assert(first_draw.kind==FrameKind::FrontEndUpdated);
     assert(first_draw.effects.draws.size()==1);
-    assert(first_draw.effects.draws[0].source_asset==
+    assert(first_draw.effects.draws[0].bitmap.name()==
            "Data\\ui\\instruction\\playgolf.bmp");
 
     const auto easy=select_area(root,1);
@@ -229,7 +229,7 @@ data\subgamegolf\wendy.bmp
     const auto running=root.advance({});
     assert(running.kind==FrameKind::ActivityUpdated);
     assert(!running.effects.draws.empty());
-    assert(running.effects.draws[0].source_asset==
+    assert(running.effects.draws[0].bitmap.name()==
            "Data\\SubGameGolf\\golfbg.bmp");
 
     // Exercise the entire original Adventure -> Golf -> Play Again route

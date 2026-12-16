@@ -53,6 +53,13 @@ std::pair<int,int> bitmap_dimensions(const std::filesystem::path& path) {
     return {w,h<0?-h:h};
 }
 
+// Spud Maze's loaded surfaces (registered once, then by index).
+BitmapRef surface_bitmap(sm::Surface s,int index) {
+    static BitmapTable table;
+    return table.get(static_cast<std::size_t>(s),static_cast<std::size_t>(index),
+                     [&]{return surface_name(s,index);});
+}
+
 class FrameHost final : public sm::Host {
 public:
     FrameHost(retail::OriginalRetailRandom& random,const ActivityFrameInput& input,
@@ -71,14 +78,14 @@ public:
             if(r->right<=r->left||r->bottom<=r->top)return;
             source=Rect{r->left,r->top,r->right,r->bottom};
         }
-        out_.draws.push_back({surface_name(s,index),x,y,source,keyed});
+        out_.draws.push_back({surface_bitmap(s,index),x,y,source,keyed});
     }
     void blit_keyed_clipped(sm::Surface s,int index,int x,int y,
                             const std::optional<sm::Rect>& r) override {
         std::optional<Rect> source;
         if(r)source=Rect{r->left,r->top,r->right,r->bottom};
         // 00415E50 clips to the 640x480 back buffer and blits keyed.
-        out_.draws.push_back({surface_name(s,index),x,y,source,true,Rect{0,0,640,480}});
+        out_.draws.push_back({surface_bitmap(s,index),x,y,source,true,Rect{0,0,640,480}});
     }
     void play(int id,int priority,int sound_class,bool interruptible) override {
         submit({AudioOperation::ManagedSoundId,{},id,priority,sound_class,interruptible});

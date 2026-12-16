@@ -40,7 +40,7 @@ struct LeaveProbe final : ActivityDriver {
         ++updates;
         assert(!input.click_pulse || !allow_back);
         ActivityFrameOutput out;
-        out.draws.push_back({"fixture.bmp",0,0});
+        out.draws.push_back({BitmapRef::load("fixture.bmp"),0,0});
         return out;
     }
     bool unload(std::string& error) override {++unloads;error.clear();return true;}

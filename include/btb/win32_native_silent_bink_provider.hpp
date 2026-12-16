@@ -18,7 +18,7 @@ namespace btb::full_game {
 class Win32NativeSilentBinkProvider final : public OriginalBinkProvider {
 public:
     Win32NativeSilentBinkProvider(
-        Win32OriginalDirectDraw& renderer,
+        Win32GameRenderer& renderer,
         Win32OriginalDirectSound& audio,
         bool experimental_audio=false)
         :renderer_(renderer),audio_(audio),
@@ -40,7 +40,7 @@ public:
         std::string& error) override;
 private:
     void release_walkthrough() noexcept;
-    Win32OriginalDirectDraw& renderer_;
+    Win32GameRenderer& renderer_;
     Win32OriginalDirectSound& audio_;
     bool experimental_audio_{};
     int volume_percent_{80};

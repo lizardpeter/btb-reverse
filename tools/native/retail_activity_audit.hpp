@@ -39,9 +39,9 @@ struct Audit {
     void observe(const fg::ActivityFrameOutput& out) {
         check(!out.fatal_error,out.fatal_error.value_or(""));
         for(const auto& d:out.draws) {
-            auto it=bitmaps.find(d.source_asset);
+            auto it=bitmaps.find(d.bitmap.name());
             if(it==bitmaps.end()) {
-                const auto path=resolve(d.source_asset);
+                const auto path=resolve(d.bitmap.name());
                 std::ifstream in(path,std::ios::binary);
                 std::array<unsigned char,26> b{};
                 in.read(reinterpret_cast<char*>(b.data()),b.size());
@@ -50,12 +50,12 @@ struct Audit {
                 const int w=std::bit_cast<std::int32_t>(word(b,18));
                 const int h=std::bit_cast<std::int32_t>(word(b,22));
                 check(w>0&&h!=0&&h!=std::numeric_limits<int>::min(),"invalid BMP dimensions");
-                it=bitmaps.emplace(d.source_asset,std::pair{w,h<0?-h:h}).first;
+                it=bitmaps.emplace(d.bitmap.name(),std::pair{w,h<0?-h:h}).first;
             }
             const auto [w,h]=it->second;
             const auto r=d.source_rectangle.value_or(fg::Rect{0,0,w,h});
             check(r.left>=0&&r.top>=0&&r.right>r.left&&r.bottom>r.top&&r.right<=w&&r.bottom<=h,
-                "invalid DirectDraw source crop: "+d.source_asset+" rect="+
+                "invalid DirectDraw source crop: "+d.bitmap.name()+" rect="+
                 std::to_string(r.left)+","+std::to_string(r.top)+","+
                 std::to_string(r.right)+","+std::to_string(r.bottom)+" extent="+
                 std::to_string(w)+"x"+std::to_string(h));

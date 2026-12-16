@@ -61,7 +61,7 @@ NULL data//sound//advent1walthroughsubhelp.wav
         State::GolfPregameSetup,1,images,walkthroughs);
     assert(golf);
     assert(golf->backdrop_slot == 14);
-    assert(golf->backdrop.source_asset ==
+    assert(golf->backdrop.bitmap.name() ==
            "Data\\ui\\instruction\\playgolf.bmp");
     assert(golf->walkthrough_index == 5);
     assert(golf->walkthrough_movie ==
@@ -73,7 +73,7 @@ NULL data//sound//advent1walthroughsubhelp.wav
     const auto band = resolve_original_pregame_resources(
         State::BobsBandPregameSetup,2,images,walkthroughs);
     assert(band);
-    assert(band->backdrop.source_asset ==
+    assert(band->backdrop.bitmap.name() ==
            "Data\\ui\\instruction\\mp.bmp");
     assert(band->walkthrough_index == 8);
 
@@ -89,7 +89,7 @@ NULL data//sound//advent1walthroughsubhelp.wav
     assert(skate);
     assert(skate->walkthrough_index == 3);
     assert(skate->backdrop_slot == 11);
-    assert(skate->backdrop.source_asset ==
+    assert(skate->backdrop.bitmap.name() ==
            "Data\\ui\\instruction\\rideskate.bmp");
 
     assert(!resolve_original_pregame_resources(
@@ -128,7 +128,7 @@ NULL data//sound//advent1walthroughsubhelp.wav
     assert(driver->initialize(profile,finale,error));
     const auto first=driver->advance({});
     assert(!first.draws.empty());
-    assert(first.draws.front().source_asset ==
+    assert(first.draws.front().bitmap.name() ==
            "Data\\ui\\instruction\\playgolf.bmp");
     assert(!first.draws.front().color_keyed);
 
@@ -141,6 +141,6 @@ NULL data//sound//advent1walthroughsubhelp.wav
     assert(driver->initialize(profile,finale,error));
     const auto different_selection=driver->advance({});
     assert(!different_selection.draws.empty());
-    assert(different_selection.draws.front().source_asset ==
+    assert(different_selection.draws.front().bitmap.name() ==
            "Data\\ui\\instruction\\golfcollect.bmp");
 }

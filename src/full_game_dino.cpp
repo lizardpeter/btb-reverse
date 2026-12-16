@@ -43,8 +43,8 @@ bool bmp_dimensions(const std::filesystem::path& path,
 }
 
 Draw present_dino_command(const dino::DrawCommand& cmd,
-                          const std::string& backdrop,
-                          const std::vector<std::string>& pieces) {
+                          BitmapRef backdrop,
+                          const std::vector<BitmapRef>& pieces) {
     Draw out{};
     out.x=cmd.x;out.y=cmd.y;out.color_keyed=cmd.color_keyed;
     if(cmd.source_rect) {
@@ -53,16 +53,16 @@ Draw present_dino_command(const dino::DrawCommand& cmd,
     }
     switch(cmd.layer) {
     case dino::DrawLayer::Background:
-        out.source_asset=backdrop;break;
+        out.bitmap=backdrop;break;
     case dino::DrawLayer::Bob:
-        out.source_asset="Data/SubGameDino/Bob.bmp";break;
+        out.bitmap=bitmap<"Data/SubGameDino/Bob.bmp">();break;
     case dino::DrawLayer::Ellis:
-        out.source_asset="Data/SubGameDino/ellis.bmp";break;
+        out.bitmap=bitmap<"Data/SubGameDino/ellis.bmp">();break;
     case dino::DrawLayer::PlacedPiece:
     case dino::DrawLayer::LoosePiece:
     case dino::DrawLayer::SpecialPiece:
         if(cmd.piece_index && *cmd.piece_index<pieces.size())
-            out.source_asset=pieces[*cmd.piece_index];
+            out.bitmap=pieces[*cmd.piece_index];
         break;
     }
     return out;
@@ -147,8 +147,9 @@ bool DinoDriver::initialize(int player_index,std::string& error) {
         }
         runtime_=std::move(candidate);
         level_folder_=folder;
-        background_=background;
-        pieces_=std::move(art);
+        background_=BitmapRef::load(background);
+        pieces_.clear();
+        for(const auto& name:art)pieces_.push_back(BitmapRef::load(name));
         special_anchor_=*level.special_render_anchor();
         animations_={};
         print_state_={};
@@ -245,7 +246,7 @@ ActivityFrameOutput DinoDriver::advance(const ActivityFrameInput& input) {
         dino::kInitialSpecialRenderOffsetIndex);
     for(const auto& command:composition.commands) {
         auto draw=present_dino_command(command,background_,pieces_);
-        if(draw.source_asset.empty()) {
+        if(!draw.bitmap) {
             out.fatal_error="Dinosaur original draw has no registered bitmap";
             return out;
         }
@@ -282,7 +283,7 @@ ActivityFrameOutput DinoDriver::advance(const ActivityFrameInput& input) {
     }
     if(completion_started_) {
         out.draws.push_back({
-            std::string(dino::completion_artwork_filename(species_)),
+            catalog_bitmap(dino::completion_artwork_filename(species_)),
             0,0,std::nullopt,false
         });
         const auto print=dino::update_print_button(print_state_,{
@@ -296,8 +297,8 @@ ActivityFrameOutput DinoDriver::advance(const ActivityFrameInput& input) {
         if(print.visual!=dino::PrintVisual::None) {
             out.draws.push_back({
                 print.visual==dino::PrintVisual::Pressed
-                    ? "Data/SubGameFirework/certprintdep.bmp"
-                    : "Data/SubGameFirework/certprint.bmp",
+                    ? bitmap<"Data/SubGameFirework/certprintdep.bmp">()
+                    : bitmap<"Data/SubGameFirework/certprint.bmp">(),
                 print.overlay_x,print.overlay_y,std::nullopt,true
             });
         }
@@ -306,7 +307,7 @@ ActivityFrameOutput DinoDriver::advance(const ActivityFrameInput& input) {
             // Data/ui/printbar.bmp over the certificate at (0,0)
             // before exporting the actual DD7 backbuffer to PrintDlg.
             out.draws.push_back({
-                "Data/ui/printbar.bmp",0,0,std::nullopt,true
+                bitmap<"Data/ui/printbar.bmp">(),0,0,std::nullopt,true
             });
         }
         if(print.invoke_shared_print) {
@@ -324,7 +325,7 @@ bool DinoDriver::unload(std::string& error) {
     runtime_.reset();
     pieces_.clear();
     level_folder_.clear();
-    background_.clear();
+    background_={};
     player_index_=-1;
     startup_pending_=false;
     completion_started_=false;

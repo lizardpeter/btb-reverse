@@ -47,12 +47,12 @@ GameFrame GameRoot::advance_profile_name_entry(
     }
     auto& s=*name_entry_;
     auto& draws=result.effects.draws;
-    draws.push_back({"Data/ui/enter name.bmp",0,0});
+    draws.push_back({bitmap<"Data/ui/enter name.bmp">(),0,0});
     // 0042DB70 DrawEnterNamePopup executes BEFORE 0042DCC0 keyboard writes.
     // -1 is the original empty badge sentinel. Do not invent a negative
     // bitmap rectangle; the native provider has no drawable cell for it.
     if(s.badge>=0)
-        draws.push_back({"Data/ui/fonttools.bmp",296,103,
+        draws.push_back({bitmap<"Data/ui/fonttools.bmp">(),296,103,
             name_entry_badges_[static_cast<std::size_t>(s.badge)],true});
     int width=0;
     for(int i=0;i<s.length;++i) {
@@ -63,12 +63,12 @@ GameFrame GameRoot::advance_profile_name_entry(
     for(int i=0;i<s.length;++i) {
         auto r=name_entry_blue_font_[s.glyphs[static_cast<std::size_t>(i)]];
         ++r.bottom; // source adds one to the inclusive font bottom
-        draws.push_back({"Data/ui/blue name boxed font.bmp",x,200,r,true});
+        draws.push_back({bitmap<"Data/ui/blue name boxed font.bmp">(),x,200,r,true});
         x+=r.right-r.left;
     }
     if(++name_entry_blink_>=33)name_entry_blink_=0;
     if(name_entry_blink_<=16)
-        draws.push_back({"Data/ui/textcursor.bmp",x-3,197,{},true});
+        draws.push_back({bitmap<"Data/ui/textcursor.bmp">(),x-3,197,{},true});
     const auto effects=profiles::update_enter_name_popup(s,
         {.keyboard=input.keyboard_state,
          .translated_character=input.translated_character,
@@ -76,11 +76,11 @@ GameFrame GameRoot::advance_profile_name_entry(
          .button_held=input.pointer_button_held,.click_pulse=input.click_pulse,
          .managed_sound_playing=input.managed_sound_playing},
         globals_.profile_metadata,globals_.player_progress);
-    constexpr std::array<std::array<const char*,2>,4> buttons{{
-        {"Data/ui/enternameleftred.bmp","Data/ui/enternameleftdep.bmp"},
-        {"Data/ui/enternamerightred.bmp","Data/ui/enternamerightdep.bmp"},
-        {"Data/ui/enternamebackred.bmp","Data/ui/enternamebackdep.bmp"},
-        {"Data/ui/enternamestartred.bmp","Data/ui/enternamestartdep.bmp"},
+    static const std::array<std::array<BitmapRef,2>,4> buttons{{
+        {bitmap<"Data/ui/enternameleftred.bmp">(),bitmap<"Data/ui/enternameleftdep.bmp">()},
+        {bitmap<"Data/ui/enternamerightred.bmp">(),bitmap<"Data/ui/enternamerightdep.bmp">()},
+        {bitmap<"Data/ui/enternamebackred.bmp">(),bitmap<"Data/ui/enternamebackdep.bmp">()},
+        {bitmap<"Data/ui/enternamestartred.bmp">(),bitmap<"Data/ui/enternamestartdep.bmp">()},
     }};
     for(const auto& button:effects.buttons)
         draws.push_back({buttons[button.button][button.pressed?1:0],

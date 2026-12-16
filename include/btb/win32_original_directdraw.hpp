@@ -21,7 +21,7 @@
 #include "btb/full_game_resources.hpp"
 #include "btb/display_manager.hpp"
 #include "btb/packed_frame_snapshot.hpp"
-#include "btb/win32_frame_output.hpp"
+#include "btb/win32_game_renderer.hpp"
 #include "btb/bink32_yuva_frame.hpp"
 #include "btb/win32_native_bitmap_registry.hpp"
 
@@ -33,10 +33,11 @@
 
 namespace btb::full_game {
 
-class Win32OriginalDirectDraw final {
+// The faithful build's renderer: the original DirectDraw 7 objects.
+class Win32OriginalDirectDraw final : public Win32GameRenderer {
 public:
     Win32OriginalDirectDraw() = default;
-    ~Win32OriginalDirectDraw();
+    ~Win32OriginalDirectDraw() override;
     Win32OriginalDirectDraw(const Win32OriginalDirectDraw&) = delete;
     Win32OriginalDirectDraw& operator=(
         const Win32OriginalDirectDraw&) = delete;
@@ -44,41 +45,37 @@ public:
     [[nodiscard]] bool initialize(
         HWND hwnd,display::DisplayMode mode,std::string& error);
     [[nodiscard]] bool recreate(HWND hwnd,display::DisplayMode mode,std::string& error);
-    // Enhanced: every rendering call goes to the output's FrameScene; no
-    // DirectDraw object or surface exists.
-    [[nodiscard]] bool initialize_packed(HWND,Win32FrameOutput&,std::string&);
-    [[nodiscard]] bool packed_mode()const noexcept{return scene_!=nullptr;}
-    [[nodiscard]] FrameScene* scene() const noexcept{return scene_;}
-    [[nodiscard]] bool capture_current_frame(display::PackedFrameSnapshot& p,std::string& error){return capture_surface(p,error);}
-    [[nodiscard]] bool write_native_global_movie(const bink32_recovered::BinkNativeYuVaFrame&,std::string&);
-    [[nodiscard]] bool restore_last_composed_frame(std::string& error);
+    [[nodiscard]] bool capture_current_frame(display::PackedFrameSnapshot& p,std::string& error) override{return capture_surface(p,error);}
+    [[nodiscard]] bool write_native_global_movie(const bink32_recovered::BinkNativeYuVaFrame&,std::string&) override;
+    [[nodiscard]] bool restore_last_composed_frame(std::string& error) override;
     [[nodiscard]] bool render_ordered(
         const std::vector<ResolvedDraw>& draw_stream,
-        std::string& error);
-    [[nodiscard]] bool render_additional(const std::vector<ResolvedDraw>&,std::string& error);
-    [[nodiscard]] bool draw_transient_cursor(const ResolvedDraw&,std::string& error);
-    [[nodiscard]] bool capture_underlay(CapturedUnderlay,std::string& error);
-    [[nodiscard]] bool capture_presented_underlay(CapturedUnderlay,std::string& error);
-    [[nodiscard]] bool render_captured_underlay(CapturedUnderlay,const std::vector<ResolvedDraw>&,std::string& error);
-    [[nodiscard]] bool capture_replay_underlay(std::string& error);
+        std::string& error) override;
+    [[nodiscard]] bool render_additional(const std::vector<ResolvedDraw>&,std::string& error) override;
+    [[nodiscard]] bool draw_transient_cursor(const ResolvedDraw&,std::string& error) override;
+    [[nodiscard]] bool capture_underlay(CapturedUnderlay,std::string& error) override;
+    [[nodiscard]] bool capture_presented_underlay(CapturedUnderlay,std::string& error) override;
+    [[nodiscard]] bool render_captured_underlay(CapturedUnderlay,const std::vector<ResolvedDraw>&,std::string& error) override;
+    [[nodiscard]] bool capture_replay_underlay(std::string& error) override;
     [[nodiscard]] bool render_replay_ordered(
-        const std::vector<ResolvedDraw>& draw_stream,std::string& error);
-    [[nodiscard]] bool present(std::string& error);
-    [[nodiscard]] bool blit_packed_movie_surface(const display::PackedFrameSnapshot&,int,int,std::string&);
-    void set_dialog_owner(HWND hwnd) noexcept {dialog_owner_=hwnd;}
+        const std::vector<ResolvedDraw>& draw_stream,std::string& error) override;
+    [[nodiscard]] bool present(std::string& error) override;
+    [[nodiscard]] std::unique_ptr<MovieSurface> create_movie_surface(int width,int height,std::string& error) override;
+    void set_dialog_owner(HWND hwnd) noexcept override {dialog_owner_=hwnd;}
+    [[nodiscard]] Win32OriginalDirectDraw* directdraw() noexcept override {return this;}
     // Direct original 00402440 cooperative test and loss recovery.
     [[nodiscard]] HRESULT cooperative_status() const noexcept;
-    [[nodiscard]] HRESULT prepare_native_frame(std::string& error);
+    [[nodiscard]] HRESULT prepare_native_frame(std::string& error) override;
     [[nodiscard]] bool restore_for_frame(std::string& error);
     [[nodiscard]] HRESULT clear_retail_backbuffer(DWORD color) noexcept;
     // Source bitmaps alone are released. Ordered frame paths and the
     // captured replay underlay stay available for surface-loss recovery.
-    void release_activity_bitmaps() noexcept {release_cached_bitmaps();}
-    void shutdown() noexcept;
+    void release_activity_bitmaps() noexcept override {release_cached_bitmaps();}
+    void shutdown() noexcept override;
 
-    [[nodiscard]] bool initialized() const noexcept {
-        return packed_mode() || (draw_ != nullptr && primary_ != nullptr &&
-               backbuffer_ != nullptr);
+    [[nodiscard]] bool initialized() const noexcept override {
+        return draw_ != nullptr && primary_ != nullptr &&
+               backbuffer_ != nullptr;
     }
 
     // Borrowed original DirectDraw7 video target. The retail Bink
@@ -87,7 +84,7 @@ public:
     [[nodiscard]] IDirectDrawSurface7* bink_render_target() const noexcept {
         return backbuffer_;
     }
-    [[nodiscard]] HWND window_handle() const noexcept {return dialog_owner_?dialog_owner_:hwnd_;}
+    [[nodiscard]] HWND window_handle() const noexcept override {return dialog_owner_?dialog_owner_:hwnd_;}
 
     // Bink movie frames decode into source-sized offscreen DD7 surfaces.
     // Caller owns returned COM reference, and presents it only after
@@ -122,17 +119,15 @@ private:
 
     HWND hwnd_{};
     HWND dialog_owner_{};
-    Win32FrameOutput* frame_output_{};
-    FrameScene* scene_{};
-    [[nodiscard]] bool render_scene(const std::vector<ResolvedDraw>&,std::string&,UnderlayKind);
-    std::optional<ResolvedDraw> late_default_cursor_{};
     display::DisplayMode mode_{display::DisplayMode::Windowed};
     IDirectDraw7* draw_{};
     IDirectDrawSurface7* primary_{};
     IDirectDrawSurface7* backbuffer_{};
     IDirectDrawClipper* clipper_{};
     bool extra_back_reference_{};
-    std::unordered_map<std::wstring,OriginalSurface> images_{};
+    // Loaded surfaces by BitmapRef id (the original's handle-per-bitmap).
+    // Boxed so the 800-slot registry can keep each surface's address.
+    std::vector<std::unique_ptr<OriginalSurface>> images_{};
     std::unique_ptr<original_win32::NativeBitmapRegistry> registry_{
         std::make_unique<original_win32::NativeBitmapRegistry>()};
     // Independent CPU-owned snapshots survive COM surface/device loss.

@@ -84,6 +84,7 @@ bool Win32RetailFireworksMovieBank::load_original_bink_dll(
 
 bool Win32RetailFireworksMovieBank::open(
     const std::filesystem::path& source_subgame,std::string& error) {
+    if(!draw_){error="the original Bink DLL needs the DirectDraw renderer";return false;}
 #if defined(_WIN64)
     (void)source_subgame;
     return load_original_bink_dll(error);
@@ -152,7 +153,7 @@ bool Win32RetailFireworksMovieBank::open(
                 error);
         width_[i]=static_cast<std::uint32_t>(surface.width);
         height_[i]=static_cast<std::uint32_t>(surface.height);
-        if(!draw_.create_bink_offscreen_surface(
+        if(!draw_->create_bink_offscreen_surface(
                surface.width,surface.height,surfaces_[i],error)) {
             const auto cause=error;
             return reject_and_close(cause,error);
@@ -260,7 +261,7 @@ bool Win32RetailFireworksMovieBank::blit_frame(
         error="original Fireworks movie has no decoded frame to draw";
         return false;
     }
-    return draw_.blit_bink_offscreen_surface(
+    return draw_->blit_bink_offscreen_surface(
         surfaces_[index],static_cast<int>(width_[index]),
         static_cast<int>(height_[index]),x,y,error);
 }
@@ -287,7 +288,7 @@ bool Win32RetailFireworksMovieBank::freeze_prior_uses(
     for(auto& cue:queued_show_blits_) {
         if(cue.index!=index || cue.frozen_pixels)continue;
         IDirectDrawSurface7* snapshot=nullptr;
-        if(!draw_.create_bink_offscreen_surface(
+        if(!draw_->create_bink_offscreen_surface(
                static_cast<int>(width_[index]),
                static_cast<int>(height_[index]),snapshot,error))
             return false;
@@ -340,7 +341,7 @@ bool Win32RetailFireworksMovieBank::blit_queued_show(
         // crowd, existing authored effect records, and topmiddle. Even when
         // BinkGoto has since rewound the decoder, its last copied DD7 pixels
         // remain valid for this single present.
-        if(!draw_.blit_bink_offscreen_surface(
+        if(!draw_->blit_bink_offscreen_surface(
                cue.frozen_pixels ? cue.frozen_pixels : surfaces_[cue.index],
                static_cast<int>(width_[cue.index]),
                static_cast<int>(height_[cue.index]),

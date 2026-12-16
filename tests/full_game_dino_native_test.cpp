@@ -51,7 +51,7 @@ void retail_level(const fs::path& root,const char* species,
 }
 bool draw_has(const ActivityFrameOutput& output,const std::string& filename) {
     for(const auto& draw:output.draws) {
-        if(draw.source_asset==filename)return true;
+        if(draw.bitmap.name()==filename)return true;
     }
     return false;
 }

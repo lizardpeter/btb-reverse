@@ -23,7 +23,7 @@ namespace btb::full_game {
 class Win32RetailSpudSkateMovies final : public SpudSkateMovieSource {
 public:
     Win32RetailSpudSkateMovies(
-        Win32OriginalDirectDraw& draw,
+        Win32OriginalDirectDraw* draw,  // nullptr: no DirectDraw (enhanced)
         std::filesystem::path installed_original_root)
         :draw_(draw),root_(std::move(installed_original_root)) {}
     ~Win32RetailSpudSkateMovies() override;
@@ -56,7 +56,7 @@ private:
     [[nodiscard]] bool seek_to_exact_frame(
         std::size_t stream,int frame,std::string& error);
 
-    Win32OriginalDirectDraw& draw_;
+    Win32OriginalDirectDraw* draw_{};
     std::filesystem::path root_;
     Win32OriginalBinkExports exports_{};
     // Retail InitializeSpudSkateActivity 0x00424360 allocates a

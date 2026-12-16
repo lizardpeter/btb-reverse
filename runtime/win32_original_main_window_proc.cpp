@@ -5,19 +5,19 @@
 namespace btb::original_win32 {
 std::optional<LRESULT> main_window_proc_recompiled(
  HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,RetailWindowState& state,
- full_game::Win32OriginalDirectDraw& graphics,std::string& error,
+ full_game::Win32OriginalDirectDraw* graphics,std::string& error,
  WindowServices services){
  if(msg==WM_SYSKEYDOWN)return LRESULT{0};
  switch(msg){
  case WM_DESTROY:
   state.outer_state=3;return std::nullopt;
  case WM_MOVE:
-  if(graphics.initialized())(void)update_display_destination_rect(
+  if(graphics&&graphics->initialized())(void)update_display_destination_rect(
      hwnd,state.windowed,state.destination);
   return LRESULT{0};
  case WM_SIZE:
   state.accepting_input=(wp!=SIZE_MINIMIZED&&wp!=SIZE_MAXHIDE);
-  if(graphics.initialized())(void)update_display_destination_rect(
+  if(graphics&&graphics->initialized())(void)update_display_destination_rect(
      hwnd,state.windowed,state.destination);
   return std::nullopt; // original falls through to DefWindowProc
  case WM_ACTIVATE:
@@ -52,11 +52,13 @@ std::optional<LRESULT> main_window_proc_recompiled(
   const UINT command=LOWORD(wp);
   if(command==0x3E9U){state.outer_state=1;return LRESULT{0};}
   if(command==0x3EAU){
+   // No DirectDraw manager to reset: the host's own output owns the mode.
+   if(!graphics)return LRESULT{0};
    if(state.windowed)(void)GetWindowRect(hwnd,&state.previous_window_rect);
    state.windowed=!state.windowed;
    const HRESULT hr=create_or_reset_display_manager(
        hwnd,state.windowed?display::DisplayMode::Windowed:
-                            display::DisplayMode::Fullscreen,graphics,error);
+                            display::DisplayMode::Fullscreen,*graphics,error);
    if(FAILED(hr))(void)PostMessageA(hwnd,WM_CLOSE,0,0);
    return LRESULT{0};
   }

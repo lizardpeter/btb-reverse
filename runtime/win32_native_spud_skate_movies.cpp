@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 namespace btb::full_game {
-Win32NativeSpudSkateMovies::Win32NativeSpudSkateMovies(Win32OriginalDirectDraw& d)
+Win32NativeSpudSkateMovies::Win32NativeSpudSkateMovies(Win32GameRenderer& d)
  :draw_(d),bank_([this](std::uint64_t time,std::string& error){return pace(time,error);},
  [this](std::size_t i,const NativeSpudSkateMovieBank::Frame& frame,std::string& error){
   if(i>=surfaces_.size()||!surfaces_[i]){error="native Skate movie surface unavailable";return false;}

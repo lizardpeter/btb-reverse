@@ -1,5 +1,6 @@
 #include "btb/cpu_frame_scene.hpp"
 #include "btb/win32_original_directdraw.hpp"
+#include "win32_scene_renderer.hpp"
 #include "btb/win32_native_movie_surface.hpp"
 #include <iostream>
 #include <fstream>
@@ -35,6 +36,7 @@ struct Sink final:Win32FrameOutput {
     unsigned presents{};
     bool initialize(HWND,std::string&)override{return true;}
     FrameScene* scene()noexcept override{return &cpu;}
+    std::unique_ptr<Win32GameRenderer> create_renderer()override{return std::make_unique<enhanced::Win32SceneRenderer>(*this);}
     bool present(const ResolvedDraw*,std::string& error)override{++presents;return cpu.read(latest,error);}
     void map_pointer(int&,int&,int,int)const noexcept override{}
     void toggle_borderless()noexcept override{}
@@ -54,10 +56,16 @@ bink32_recovered::BinkNativeYuVaFrame white(unsigned w,unsigned h){
 int main(){
     Window window;if(!window.hwnd){std::cout<<"SKIP: no native window station\n";return 77;}
     Fixture fixture;if(!fixture.create())return fail("temporary BMP creation");
-    Sink sink;Win32OriginalDirectDraw renderer;std::string error;
-    if(renderer.initialize(window.hwnd,display::DisplayMode::Windowed,error)||renderer.initialized()||error.find("disabled")==std::string::npos)return fail("legacy factory must be disabled",error);
-    if(!renderer.initialize_packed(window.hwnd,sink,error)||!renderer.packed_mode()||renderer.bink_render_target())return fail("packed initialize",error);
-    ResolvedDraw draw{{"fixture",30,40,{},true},{AssetResolutionStatus::FoundInstalled,fixture.path,{}}};
+    Sink sink;std::string error;
+    {
+        Win32OriginalDirectDraw legacy;
+        if(legacy.initialize(window.hwnd,display::DisplayMode::Windowed,error)||legacy.initialized()||error.find("disabled")==std::string::npos)return fail("legacy factory must be disabled",error);
+    }
+    const auto owned=sink.create_renderer();
+    auto& renderer=*owned;
+    renderer.set_dialog_owner(window.hwnd);
+    if(!renderer.initialized()||renderer.directdraw())return fail("scene renderer must not be DirectDraw");
+    ResolvedDraw draw{{BitmapRef::load("fixture"),30,40,{},true},{AssetResolutionStatus::FoundInstalled,fixture.path,{}}};
     if(!renderer.render_ordered({draw},error)||!renderer.present(error))return fail("packed sprite",error);
     if(pixel(sink.latest,30,40)!=0xff0000||pixel(sink.latest,31,40)!=0||
        pixel(sink.latest,30,41)!=0xff||pixel(sink.latest,31,41)!=0xff00)return fail("GDI source pixels / key");
@@ -69,11 +77,9 @@ int main(){
     if(!movie.allocate(renderer,3,3,error)||!movie.write(white(3,3),error)||!frozen.clone_from(renderer,movie,error)||
        !frozen.blit(renderer,100,100,error)||!renderer.present(error))return fail("native movie storage / mixed frame",error);
     if(pixel(sink.latest,100,100)!=0xffffff||pixel(sink.latest,30,40)!=0xff0000)return fail("mixed layer output");
-    if(!renderer.recreate(window.hwnd,display::DisplayMode::Windowed,error)||!renderer.restore_last_composed_frame(error)||
-       renderer.bink_render_target()||!renderer.present(error)||pixel(sink.latest,100,100)!=0xffffff)return fail("recreate without DD7",error);
-    IDirectDrawSurface7* forbidden=nullptr;
-    if(renderer.create_bink_offscreen_surface(2,2,forbidden,error)||forbidden)return fail("unexpected legacy surface allocation");
+    if(!renderer.restore_last_composed_frame(error)||!renderer.present(error)||
+       pixel(sink.latest,100,100)!=0xffffff)return fail("restore composed frame without DD7",error);
     if(GetModuleHandleW(L"ddraw.dll"))return fail("DirectDraw unexpectedly loaded during packed scene test");
-    std::cout<<"PASS: Win32 enhanced scene, bitmap, native global/overlay movie, captured modal and recreation without DD7\n";
+    std::cout<<"PASS: Win32 enhanced scene, bitmap, native global/overlay movie, captured modal and composed-frame restore without DD7\n";
     return 0;
 }

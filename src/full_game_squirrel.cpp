@@ -9,11 +9,9 @@
 namespace btb::full_game {
 namespace {
 constexpr const char* kSubgame="Data\\SubGameSquirrel\\";
-void sprite(ActivityFrameOutput& out,const char* name,int x,int y,
+void sprite(ActivityFrameOutput& out,BitmapRef image,int x,int y,
             std::optional<Rect> rect=std::nullopt) {
-    out.draws.push_back({
-        std::string(kSubgame)+name,x,y,rect,true
-    });
+    out.draws.push_back({image,x,y,rect,true});
 }
 std::optional<Rect> as_rect(
     const std::optional<squirrel::SourceRect>& src) {
@@ -125,23 +123,25 @@ bool SquirrelDriver::start_run_section(std::string& error) {
 ActivityFrameOutput SquirrelDriver::draw() const {
     ActivityFrameOutput out;
     if(!data_)return out;
-    const auto base=std::string(kSubgame);
+    // One background per difficulty, registered once.
+    static BitmapTable levels;
     out.draws.push_back({
-        base+"level"+std::to_string(difficulty_+1)+".bmp",0,0,
+        levels.get(0,static_cast<std::size_t>(difficulty_),[&]{
+            return std::string(kSubgame)+"level"+std::to_string(difficulty_+1)+".bmp";}),0,0,
         as_rect(squirrel::level_background_source_rect(level_)),false
     });
-    sprite(out,"conveyor.bmp",0,417,
+    sprite(out,bitmap<"Data\\SubGameSquirrel\\conveyor.bmp">(),0,417,
         Rect{conveyor_.animation_frame*640,0,
              (conveyor_.animation_frame+1)*640,44});
-    sprite(out,"body_01.bmp",
+    sprite(out,bitmap<"Data\\SubGameSquirrel\\body_01.bmp">(),
         squirrel::kLoftyBodyX,squirrel::kLoftyBodyY);
-    sprite(out,"eyes.bmp",squirrel::kLoftyEyesX,
+    sprite(out,bitmap<"Data\\SubGameSquirrel\\eyes.bmp">(),squirrel::kLoftyEyesX,
         squirrel::kLoftyEyesY,
         as_rect(squirrel::eyes_source_rect(placement_.position.x/30)));
-    sprite(out,"mouth.bmp",squirrel::kLoftyMouthX,
+    sprite(out,bitmap<"Data\\SubGameSquirrel\\mouth.bmp">(),squirrel::kLoftyMouthX,
         squirrel::kLoftyMouthY,
         as_rect(squirrel::mouth_source_rect(mouth_draw_frame_)));
-    sprite(out,"loftyarmswing_8bit.bmp",
+    sprite(out,bitmap<"Data\\SubGameSquirrel\\loftyarmswing_8bit.bmp">(),
         squirrel::kLoftyArmSwingX,squirrel::kLoftyArmSwingY,
         as_rect(squirrel::arm_swing_source_rect((placement_.position.x+28)/21)));
     for(int i=0;i<placed_count_;++i) {
@@ -150,13 +150,13 @@ ActivityFrameOutput SquirrelDriver::draw() const {
             static_cast<std::size_t>(i)];
         const auto& dest=squirrel::kCompletedRunPieceDestinations[
             static_cast<std::size_t>(i)];
-        sprite(out,"all.bmp",dest.x,dest.y,
+        sprite(out,bitmap<"Data\\SubGameSquirrel\\all.bmp">(),dest.x,dest.y,
             as_rect(squirrel::run_piece_source_rect(id)));
     }
     if(temporary_decoy_>=0) {
         const auto& dest=squirrel::kCompletedRunPieceDestinations[
             static_cast<std::size_t>(placement_slot_)];
-        sprite(out,"all.bmp",dest.x,dest.y,
+        sprite(out,bitmap<"Data\\SubGameSquirrel\\all.bmp">(),dest.x,dest.y,
             as_rect(squirrel::run_piece_source_rect(temporary_decoy_)));
     }
     // 004267B0 calls BuildSquirrelFrameRect for these connector IDs too.
@@ -170,13 +170,13 @@ ActivityFrameOutput SquirrelDriver::draw() const {
         const int id=squirrel::kConnectorPieceIds[
             static_cast<std::size_t>(connector)];
         const auto& dest=squirrel::kConnectorDestinations[i];
-        sprite(out,"all.bmp",dest.x,dest.y,
+        sprite(out,bitmap<"Data\\SubGameSquirrel\\all.bmp">(),dest.x,dest.y,
             as_rect(squirrel::run_piece_source_rect(id)));
     }
     if(level_==difficulty_) {
         if(const auto nut=squirrel::nut_pile_destination(
                 connectors_[static_cast<std::size_t>(level_)][3]))
-            sprite(out,"nutpile.bmp",nut->x,nut->y);
+            sprite(out,bitmap<"Data\\SubGameSquirrel\\nutpile.bmp">(),nut->x,nut->y);
     }
     // This is the actual 8772x92 original Squirrel sprite sheet.
     // Native assembly motion uses the recovered source x/y deltas
@@ -186,13 +186,13 @@ ActivityFrameOutput SquirrelDriver::draw() const {
           connectors_[static_cast<std::size_t>(level_)][0])) {
         if(const auto rect=squirrel::source_squirrel_frame_rect(sprite_draw_frame_);
            sprite_draw_visible_ && rect)
-            sprite(out,"squriel_1_86.bmp",
+            sprite(out,bitmap<"Data\\SubGameSquirrel\\squriel_1_86.bmp">(),
                 origin->x+assembly_.x,origin->y+assembly_.y,
                 Rect{rect->left,rect->top,rect->right,rect->bottom});
     }
     // The carried piece follows the original actor origin, not the
     // conveyor slot; the hook remains visible in the normal scene.
-    sprite(out,"hook.bmp",placement_.position.x+28,0,
+    sprite(out,bitmap<"Data\\SubGameSquirrel\\hook.bmp">(),placement_.position.x+28,0,
         as_rect(squirrel::lofty_hook_source_rect(placement_.position.y)));
     for(std::size_t i=0;i<choices_.size();++i) {
         const auto& choice=choices_[i];
@@ -200,7 +200,7 @@ ActivityFrameOutput SquirrelDriver::draw() const {
         // in the loop, not unconditionally below the other three pieces.
         if(placement_.carrying && placement_.selected==static_cast<int>(i)) {
             if(carried_piece_>=0)
-                sprite(out,"allconveyor.bmp",placement_.position.x,
+                sprite(out,bitmap<"Data\\SubGameSquirrel\\allconveyor.bmp">(),placement_.position.x,
                     placement_.position.y-squirrel::kConveyorHitHeight,
                     as_rect(squirrel::run_piece_source_rect(carried_piece_)));
             continue;
@@ -214,13 +214,13 @@ ActivityFrameOutput SquirrelDriver::draw() const {
         if(!rect)continue;
         rect->left+=left-x;
         rect->right-=x+89-right;
-        sprite(out,"allconveyor.bmp",left,xy.y,rect);
+        sprite(out,bitmap<"Data\\SubGameSquirrel\\allconveyor.bmp">(),left,xy.y,rect);
     }
     for(const auto& border:squirrel::kFinalBorderDraws) {
         const auto* image=squirrel::surface_binding(border.surface);
         if(image)
             out.draws.push_back({
-                std::string(image->filename),border.x,border.y,
+                catalog_bitmap(image->filename),border.x,border.y,
                 std::nullopt,true
             });
     }

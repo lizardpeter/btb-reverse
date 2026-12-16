@@ -92,6 +92,8 @@ bool GenericUiScreenDriver::initialize(
     }
     secondary_delay_=0;
     captured_area_.reset();
+    // 00429150 registers the screen's bitmaps as it loads.
+    (void)catalog_.art(static_cast<std::size_t>(index));
     replacements_.clear();
     replacements_.reserve(table.size());
     for (std::size_t i=0; i<table.size(); ++i) {
@@ -220,7 +222,7 @@ ActivityFrameOutput GenericUiScreenDriver::advance_frame(
     }
 
     if(screen_==front_end::Screen::InstructionWithDifficulty)
-        append_generic_ui_difficulty_art(result.draws,records,replacements_,difficulty_);
+        append_generic_ui_difficulty_art(result.draws,records,catalog_.art(index),replacements_,difficulty_);
     const auto hit = generic_ui_hit(
         catalog_.hot_areas[index],input.pointer_x,input.pointer_y);
     const auto press_hit=input.menu_press_position
@@ -256,7 +258,7 @@ ActivityFrameOutput GenericUiScreenDriver::advance_frame(
             records[*hovered],replacements_[*hovered]));
     }
 
-    append_generic_ui_art(result.draws,records,replacements_,
+    append_generic_ui_art(result.draws,records,catalog_.art(index),replacements_,
                           hovered,pointer.depressed,secondary_delay_,
                           current==prior||pointer.depressed);
     if (pointer.activate && hovered) {

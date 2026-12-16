@@ -46,7 +46,7 @@ fs::path setup_assets() {
 }
 bool drawn(const ActivityFrameOutput& output,std::string_view file) {
     for(const auto& layer:output.draws)
-        if(layer.source_asset==file)return true;
+        if(layer.bitmap.name()==file)return true;
     return false;
 }
 std::unique_ptr<NativeProfileScreenAdapter> adapter(

@@ -18,6 +18,19 @@ namespace btb::full_game {
 // The real original UI source consists of three independent 12-screen tables:
 // NumUiHotArea.txt, uiHotArea.txt and uiHotAreaReplace.txt. We do not invent
 // a hard-coded ten-button main menu; the installed retail records own routes.
+// One replacement row's bitmaps, registered when its screen is first used
+// (00429150 LoadGenericUIScreenResources loads base.bmp, baseN.bmp...).
+struct ReplacementArt {
+    std::vector<BitmapRef> hover{};      // one per hover frame
+    std::vector<BitmapRef> secondary{};  // one per idle frame
+    BitmapRef optional{};
+    BitmapRef pressed{};
+};
+
+// Register every bitmap a screen's replacement rows draw, row for row.
+[[nodiscard]] std::vector<ReplacementArt> register_replacement_art(
+    const std::vector<front_end::ReplacementRecord>& records);
+
 struct GenericUiCatalog {
     std::vector<front_end::HotAreaScreen> hot_areas{};
     std::vector<front_end::ReplacementScreen> replacements{};
@@ -26,6 +39,11 @@ struct GenericUiCatalog {
     [[nodiscard]] static GenericUiCatalog load(
         const std::filesystem::path& loaddata_directory);
     [[nodiscard]] bool validate(std::string& error) const;
+    // The registered bitmaps of one replacement screen, row for row.
+    [[nodiscard]] const std::vector<ReplacementArt>& art(std::size_t screen) const;
+
+private:
+    mutable std::vector<std::optional<std::vector<ReplacementArt>>> art_{};
 };
 
 // The retail replacement-record runtime fields live in one global table
@@ -52,6 +70,7 @@ struct GenericUiRuntimeTable {
 void append_generic_ui_art(
     std::vector<Draw>& draws,
     const std::vector<front_end::ReplacementRecord>& records,
+    const std::vector<ReplacementArt>& art,
     std::vector<front_end::ReplacementRuntimeState>& runtime,
     std::optional<std::size_t> hovered,bool held,int& secondary_delay,
     bool draw_hover = true);
@@ -74,6 +93,7 @@ struct MenuPointerStep {
 void append_generic_ui_difficulty_art(
     std::vector<Draw>& draws,
     const std::vector<front_end::ReplacementRecord>& records,
+    const std::vector<ReplacementArt>& art,
     const std::vector<front_end::ReplacementRuntimeState>& runtime,
     int difficulty);
 

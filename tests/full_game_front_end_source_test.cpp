@@ -72,25 +72,25 @@ int main() {
         std::vector<btb::front_end::ReplacementRuntimeState> runtime(2);
         std::vector<Draw> art;
         int delay=0;
-        append_generic_ui_art(art,records,runtime,0,true,delay);
+        append_generic_ui_art(art,records,register_replacement_art(records),runtime,0,true,delay);
         assert(art.size()==4);
-        assert(art[0].source_asset=="Data/ui/actanims/petsh.bmp");
+        assert(art[0].bitmap.name()=="Data/ui/actanims/petsh.bmp");
         assert(art[0].x==385&&art[0].y==170&&!art[0].color_keyed);
-        assert(art[1].source_asset=="Data/ui/adornment.bmp"&&art[1].color_keyed);
-        assert(art[2].source_asset=="Data/ui/pressed.bmp"&&!art[2].color_keyed);
-        assert(art[3].source_asset=="Data/ui/actanims/dinob1.bmp");
+        assert(art[1].bitmap.name()=="Data/ui/adornment.bmp"&&art[1].color_keyed);
+        assert(art[2].bitmap.name()=="Data/ui/pressed.bmp"&&!art[2].color_keyed);
+        assert(art[3].bitmap.name()=="Data/ui/actanims/dinob1.bmp");
         assert(art[3].x==77&&art[3].y==329);
         runtime[0].hover_animation_frame=19;
         for(int i=0;i<6;++i){
             art.clear();
-            append_generic_ui_art(art,records,runtime,0,false,delay);
+            append_generic_ui_art(art,records,register_replacement_art(records),runtime,0,false,delay);
         }
         assert(art.size()==3);
-        assert(art[0].source_asset=="Data/ui/actanims/petsh19.bmp");
-        assert(art[2].source_asset=="Data/ui/actanims/dinob2.bmp");
+        assert(art[0].bitmap.name()=="Data/ui/actanims/petsh19.bmp");
+        assert(art[2].bitmap.name()=="Data/ui/actanims/dinob2.bmp");
         runtime[1].secondary_animation_frame=9;delay=0;art.clear();
-        append_generic_ui_art(art,records,runtime,0,false,delay,false);
-        assert(art.size()==1&&art[0].source_asset=="Data/ui/actanims/dinob.bmp");
+        append_generic_ui_art(art,records,register_replacement_art(records),runtime,0,false,delay,false);
+        assert(art.size()==1&&art[0].bitmap.name()=="Data/ui/actanims/dinob.bmp");
     }
     {
         // Real down/drag/up semantics: do not accept release on a
@@ -122,8 +122,8 @@ int main() {
         rows[0].hover_frame_count=rows[1].hover_frame_count=1;
         std::vector<btb::front_end::ReplacementRuntimeState> runtime(2);
         std::vector<Draw> draws;
-        append_generic_ui_difficulty_art(draws,rows,runtime,1);
-        assert(draws.size()==1&&draws[0].source_asset=="medium.bmp");
+        append_generic_ui_difficulty_art(draws,rows,register_replacement_art(rows),runtime,1);
+        assert(draws.size()==1&&draws[0].bitmap.name()=="medium.bmp");
         // 00428816: the selected difficulty is drawn at the first pair, as
         // the retail executable does (verified under tools/retail_emu).
         assert(draws[0].x==226&&draws[0].y==381);
@@ -168,7 +168,7 @@ int main() {
     auto armed = game.advance(firework);
     assert(armed.kind == FrameKind::FrontEndUpdated);
     assert(armed.effects.draws.size()==1);
-    assert(armed.effects.draws[0].source_asset==
+    assert(armed.effects.draws[0].bitmap.name()==
            "Data/ui/authored2.bmp");
     assert(!armed.effects.draws[0].color_keyed);
     // The locked special hover uses the native ASH_WEN_09 sound id 65.
@@ -196,7 +196,7 @@ int main() {
     auto overlay=game.advance(firework);
     assert(overlay.kind==FrameKind::Intercept);
     assert(overlay.effects.draws.size()==1);
-    assert(overlay.effects.draws[0].source_asset=="Data/ui/Progress-screen.bmp");
+    assert(overlay.effects.draws[0].bitmap.name()=="Data/ui/Progress-screen.bmp");
     assert(overlay.effects.audio.empty());
     firework.managed_sound_playing=false;
     overlay=game.advance(firework);

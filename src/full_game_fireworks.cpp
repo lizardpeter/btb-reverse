@@ -19,6 +19,11 @@ constexpr std::array<std::string_view, 12> kTypeBitmaps{{
     "small_blue_01.bmp", "blue_airbom_01.bmp", "red_candel_01.bmp",
     "red_spiner_01.bmp", "green_spiner_01.bmp", "blue_candel_01.bmp"
 }};
+// The twelve firework type surfaces, registered once.
+BitmapRef type_bitmap(std::size_t type) {
+    static BitmapTable table;
+    return table.get(0, type, [&] { return std::string(kGraph) + std::string(kTypeBitmaps[type]); });
+}
 
 [[nodiscard]] bool strict_hit(
     const fireworks::Recti& rect, int x, int y) noexcept {
@@ -117,23 +122,20 @@ Draw FireworksDriver::convert_draw(
 
     switch (command.kind) {
     case fireworks::EditorRenderKind::Background:
-        result.source_asset = std::string(kGraph) + "Bk_01e.bmp";
+        result.bitmap = bitmap<"Data\\SubGameFirework\\graph\\Bk_01e.bmp">();
         break;
     case fireworks::EditorRenderKind::Firework:
         if (command.firework_type) {
             const auto id = static_cast<int>(*command.firework_type);
             if (fireworks::original_firework_type_valid(id)) {
-                result.source_asset =
-                    std::string(kGraph) +
-                    std::string(kTypeBitmaps[static_cast<std::size_t>(id)]);
+                result.bitmap = type_bitmap(static_cast<std::size_t>(id));
             }
         }
         break;
     case fireworks::EditorRenderKind::Actor:
         if (command.actor) {
-            result.source_asset = std::string(kGraph) +
-                (*command.actor == fireworks::PlacementActorChannel::Bob
-                 ? "bobsprite1_8bit.bmp" : "wendysprite8_bit.bmp");
+            result.bitmap = *command.actor == fireworks::PlacementActorChannel::Bob
+                 ? bitmap<"Data\\SubGameFirework\\graph\\bobsprite1_8bit.bmp">() : bitmap<"Data\\SubGameFirework\\graph\\wendysprite8_bit.bmp">();
         }
         if (command.source_rect) {
             const auto& rect = *command.source_rect;
@@ -142,10 +144,10 @@ Draw FireworksDriver::convert_draw(
         }
         break;
     case fireworks::EditorRenderKind::MiddleOverlay:
-        result.source_asset = std::string(kGraph) + "middle.bmp";
+        result.bitmap = bitmap<"Data\\SubGameFirework\\graph\\middle.bmp">();
         break;
     case fireworks::EditorRenderKind::BottomOverlay:
-        result.source_asset = std::string(kGraph) + "bottom.bmp";
+        result.bitmap = bitmap<"Data\\SubGameFirework\\graph\\bottom.bmp">();
         break;
     }
     return result;
@@ -154,26 +156,22 @@ Draw FireworksDriver::convert_draw(
 std::optional<Draw> FireworksDriver::control_overlay(
     const fireworks::EditorControlOutput& control) {
     if (!control.surface) return std::nullopt;
-    std::string_view bitmap;
+    BitmapRef art{};
     switch (*control.surface) {
     case fireworks::EditorControlSurface::DeleteAllHover:
-        bitmap = "fireworkdeleteallred.bmp"; break;
+        art = bitmap<"Data\\SubGameFirework\\graph\\fireworkdeleteallred.bmp">(); break;
     case fireworks::EditorControlSurface::DeleteAllPressed:
-        bitmap = "fireworkdeletealldep.bmp"; break;
+        art = bitmap<"Data\\SubGameFirework\\graph\\fireworkdeletealldep.bmp">(); break;
     case fireworks::EditorControlSurface::DeleteHover:
-        bitmap = "fireworkdeletered.bmp"; break;
+        art = bitmap<"Data\\SubGameFirework\\graph\\fireworkdeletered.bmp">(); break;
     case fireworks::EditorControlSurface::DeletePressed:
-        bitmap = "fireworkdeletedep.bmp"; break;
+        art = bitmap<"Data\\SubGameFirework\\graph\\fireworkdeletedep.bmp">(); break;
     case fireworks::EditorControlSurface::PlayHover:
-        bitmap = "fireworkplayred.bmp"; break;
+        art = bitmap<"Data\\SubGameFirework\\graph\\fireworkplayred.bmp">(); break;
     case fireworks::EditorControlSurface::PlayPressed:
-        bitmap = "fireworkplaydep.bmp"; break;
+        art = bitmap<"Data\\SubGameFirework\\graph\\fireworkplaydep.bmp">(); break;
     }
-    return Draw{
-        std::string(kGraph) + std::string(bitmap),
-        control.surface_x, control.surface_y,
-        std::nullopt, true
-    };
+    return Draw{art, control.surface_x, control.surface_y, std::nullopt, true};
 }
 
 ActivityFrameOutput FireworksDriver::advance(
@@ -207,10 +205,10 @@ ActivityFrameOutput FireworksDriver::advance(
         for(const auto& draw:frame.draw_commands)
             output.draws.push_back(convert_draw(draw));
         if(editor_.cursor.kind==fireworks::EditorCursorKind::Delete)
-            output.original_cursor_draw=Draw{"Data/SubGameDYP/delcurs.bmp",input.pointer_x,input.pointer_y,std::nullopt,true};
+            output.original_cursor_draw=Draw{bitmap<"Data/SubGameDYP/delcurs.bmp">(),input.pointer_x,input.pointer_y,std::nullopt,true};
         else if(editor_.cursor.kind==fireworks::EditorCursorKind::FireworkType&&editor_.cursor.firework_type){
             const auto type=static_cast<std::size_t>(*editor_.cursor.firework_type);
-            if(type<kTypeBitmaps.size())output.original_cursor_draw=Draw{std::string(kGraph)+std::string(kTypeBitmaps[type]),input.pointer_x,input.pointer_y,std::nullopt,true};
+            if(type<kTypeBitmaps.size())output.original_cursor_draw=Draw{type_bitmap(type),input.pointer_x,input.pointer_y,std::nullopt,true};
         }
         for(const auto& tick:frame.placement_ticks)
             if(tick.sound_id)append_sound(output,*tick.sound_id);
@@ -352,12 +350,12 @@ ActivityFrameOutput FireworksDriver::advance(
         // Render this opaque 640x480 retail bitmap before the separately
         // queued 23-Bink effect/crowd overlays.
         output.draws.push_back({
-            "Data\\SubGameFirework\\graph\\BK_01v.bmp",
+            bitmap<"Data\\SubGameFirework\\graph\\BK_01v.bmp">(),
             0,0,std::nullopt,false
         });
         // 004115C0 loads this keyed full-screen border; 00413450 draws
         // it after the crowd, authored movies and top-middle stream.
-        output.draws.push_back({"Data/SubGameFirework/minimised.bmp",0,0,
+        output.draws.push_back({bitmap<"Data/SubGameFirework/minimised.bmp">(),0,0,
             std::nullopt,true,std::nullopt,true});
         // Render_ordered clears the normal DD7 backbuffer; the native
         // game device then blits exactly the queued decoded effect movies
@@ -426,7 +424,7 @@ ActivityFrameOutput FireworksDriver::advance(
             // It blits the registered original 00508AD0 printbar.bmp
             // at (0,0), then exports THAT composed DD7 backbuffer.
             output.draws.push_back({
-                "Data/ui/printbar.bmp",0,0,std::nullopt,true
+                bitmap<"Data/ui/printbar.bmp">(),0,0,std::nullopt,true
             });
             output.request_original_frame_print=true;
         }

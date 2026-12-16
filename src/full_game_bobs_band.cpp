@@ -49,6 +49,16 @@ bool BobsBandDriver::initialize(int player_index, std::string& error) {
     }
 }
 
+namespace {
+// The note-brick surfaces, registered once per brick type.
+BitmapRef brick_bitmap(int type) {
+    static BitmapTable table;
+    if (type < 0) return {};
+    return table.get(0, static_cast<std::size_t>(type),
+        [&] { return bobs_band::sound_brick_bitmap_path(type, false); });
+}
+}  // namespace
+
 Audio BobsBandDriver::convert_audio(
     const bobs_band::AudioRequest& request) {
 
@@ -89,11 +99,10 @@ Draw BobsBandDriver::convert_draw(
 
     switch (command.kind) {
     case bobs_band::DrawKind::Background:
-        out.source_asset = "Data\\SubGameOpen\\music_01.bmp";
+        out.bitmap = bitmap<"Data\\SubGameOpen\\music_01.bmp">();
         break;
     case bobs_band::DrawKind::NoteBrick:
-        out.source_asset = bobs_band::sound_brick_bitmap_path(
-            command.index, false);
+        out.bitmap = brick_bitmap(command.index);
         break;
     case bobs_band::DrawKind::Machine: {
         const auto sound_type = command.sprite_sound_type;
@@ -102,7 +111,7 @@ Draw BobsBandDriver::convert_draw(
         }
         const auto i = static_cast<std::size_t>(sound_type);
         const auto size = data.machine_sizes[i];
-        out.source_asset = std::string(bobs_band::kShortAndLongSprites[i]);
+        out.bitmap = catalog_bitmap(bobs_band::kShortAndLongSprites[i]);
         out.source_rectangle = Rect{
             command.source_frame * size.width,
             0,
@@ -118,7 +127,7 @@ Draw BobsBandDriver::convert_draw(
         }
         const auto i = static_cast<std::size_t>(command.index);
         const auto size = bobs_band::kConductorFrameSizes[i];
-        out.source_asset = std::string(bobs_band::kConductorSprites[i]);
+        out.bitmap = catalog_bitmap(bobs_band::kConductorSprites[i]);
         out.source_rectangle = Rect{
             command.source_frame * size.width,
             0,
@@ -128,7 +137,7 @@ Draw BobsBandDriver::convert_draw(
         break;
     }
     case bobs_band::DrawKind::Toolbar:
-        out.source_asset = "Data\\SubGameOpen\\toolbar.bmp";
+        out.bitmap = bitmap<"Data\\SubGameOpen\\toolbar.bmp">();
         break;
     }
     return out;
@@ -199,10 +208,10 @@ ActivityFrameOutput BobsBandDriver::advance(
     // 0041F550/0041F6E0/0041F820 set the selected brick or delete surface.
     const auto& editor=activity_->editor();
     if(editor.delete_mode())
-        out.original_cursor_draw=Draw{"Data/SubGameDYP/delcurs.bmp",input.pointer_x,input.pointer_y,std::nullopt,true};
+        out.original_cursor_draw=Draw{bitmap<"Data/SubGameDYP/delcurs.bmp">(),input.pointer_x,input.pointer_y,std::nullopt,true};
     else if(editor.state()==bobs_band::InternalState::BrickSelected &&
             editor.selected_machine()>=0)
-        out.original_cursor_draw=Draw{bobs_band::sound_brick_bitmap_path(editor.selected_machine(),false),
+        out.original_cursor_draw=Draw{brick_bitmap(editor.selected_machine()),
             input.pointer_x,input.pointer_y,std::nullopt,true};
     return out;
 }

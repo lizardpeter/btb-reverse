@@ -86,6 +86,7 @@ bool Win32RetailSpudSkateMovies::load_dll(std::string& error) {
 bool Win32RetailSpudSkateMovies::open(
     const std::array<std::filesystem::path,5>& original_binks,
     std::string& error) {
+    if(!draw_){error="the original Bink DLL needs the DirectDraw renderer";return false;}
 #if defined(_WIN64)
     (void)original_binks;
     return load_dll(error);
@@ -158,7 +159,7 @@ bool Win32RetailSpudSkateMovies::open(
             std::string ignored;(void)close(ignored);
             return false;
         }
-        if(!draw_.create_bink_offscreen_surface(
+        if(!draw_->create_bink_offscreen_surface(
                 static_cast<int>(info.width),
                 static_cast<int>(info.height),
                 surfaces_[i],error)) {
@@ -390,7 +391,7 @@ bool Win32RetailSpudSkateMovies::blit_selected(
         error.clear();return true;
     }
     const auto index=in_end_movie_?4:selected_;
-    return draw_.blit_bink_offscreen_surface(
+    return draw_->blit_bink_offscreen_surface(
         surfaces_[index],600,380,
         spud_skate::kMovieScreenX,spud_skate::kMovieScreenY,
         error);

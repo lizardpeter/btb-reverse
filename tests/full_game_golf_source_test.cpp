@@ -90,22 +90,22 @@ data\subgamegolf\wendy.bmp
     // Bob, two spectators and three course objects; all colour keyed.
     assert(d.size() == 16);
     for (const auto& draw : d) assert(draw.color_keyed);
-    assert(d[0].source_asset == "Data\\SubGameGolf\\golfbg.bmp");
-    assert(d[1].source_asset == "Data\\SubGameGolf\\golfnumbers.bmp");
+    assert(d[0].bitmap.name() == "Data\\SubGameGolf\\golfbg.bmp");
+    assert(d[1].bitmap.name() == "Data\\SubGameGolf\\golfnumbers.bmp");
     assert(d[1].x == 535 && d[1].y == 426);
     // 0x004437E8: the 0 cell is the last column, 31 px high.
     assert(d[1].source_rectangle->left == 135 && d[1].source_rectangle->right == 150);
     assert(d[1].source_rectangle->bottom == 31);
-    assert(d[2].source_asset == "Data\\SubGameGolf\\toolbar ball.bmp" && d[2].x == 373);
+    assert(d[2].bitmap.name() == "Data\\SubGameGolf\\toolbar ball.bmp" && d[2].x == 373);
     assert(d[6].x == 453);
-    assert(d[7].source_asset == "Data\\SubGameGolf\\marker.bmp");
-    assert(d[8].source_asset == "Data\\SubGameGolf\\shadow.bmp" && d[8].x == 191 && d[8].y == 338);
-    assert(d[9].source_asset == "Data\\SubGameGolf\\golfballstop.bmp" && d[9].x == 187 && d[9].y == 330);
-    assert(d[10].source_asset == handle->tables()->bob_path);
+    assert(d[7].bitmap.name() == "Data\\SubGameGolf\\marker.bmp");
+    assert(d[8].bitmap.name() == "Data\\SubGameGolf\\shadow.bmp" && d[8].x == 191 && d[8].y == 338);
+    assert(d[9].bitmap.name() == "Data\\SubGameGolf\\golfballstop.bmp" && d[9].x == 187 && d[9].y == 330);
+    assert(d[10].bitmap.name() == handle->tables()->bob_path);
     assert(d[10].source_rectangle->top == 14*174);   // aim 60: row 44 - 30
     assert(d[11].source_rectangle->left == 1);       // the first spectator's 1 px inset
-    assert(d[13].source_asset == "data\\subgamegolf\\flag.bmp");
-    assert(d[15].source_asset == "data\\subgamegolf\\clown.bmp");
+    assert(d[13].bitmap.name() == "data\\subgamegolf\\flag.bmp");
+    assert(d[15].bitmap.name() == "data\\subgamegolf\\clown.bmp");
     // The draw runs before the gameplay step: the aim follows the cursor now.
     assert(g.aim == 88 - 196/7);
     // Retail: each activity update first stops the loading sting.
@@ -148,7 +148,7 @@ data\subgamegolf\wendy.bmp
             // for power 120, floor(120*257/1000) = 30 px at (83, 416).
             for (int charge = 0; charge < 31; ++charge) step = game.advance({});
             const auto& bar = step.effects.draws.back();
-            assert(bar.source_asset == "Data\\SubGameGolf\\powerbar.bmp");
+            assert(bar.bitmap.name() == "Data\\SubGameGolf\\powerbar.bmp");
             assert(bar.x == 83 && bar.y == 416);
             assert(bar.source_rectangle->right == 30 && bar.source_rectangle->bottom == 53);
         } else {

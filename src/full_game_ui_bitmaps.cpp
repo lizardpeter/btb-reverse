@@ -29,6 +29,8 @@ bool OriginalUiBitmapCatalog::read(
     }
 
     paths_ = std::move(candidate);
+    for (std::size_t i = 0; i < paths_.size(); ++i)
+        bitmaps_[i] = BitmapRef::load(paths_[i]);
     loaded_ = true;
     error.clear();
     return true;
@@ -46,11 +48,10 @@ const std::string* OriginalUiBitmapCatalog::filename(
 std::optional<Draw> OriginalUiBitmapCatalog::backdrop(
     std::size_t source_slot) const {
 
-    const auto* path = filename(source_slot);
-    if (!path) {
+    if (!filename(source_slot)) {
         return std::nullopt;
     }
-    return Draw{*path,0,0,std::nullopt,false};
+    return Draw{bitmaps_[source_slot],0,0,std::nullopt,false};
 }
 
 } // namespace btb::full_game

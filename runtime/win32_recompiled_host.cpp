@@ -81,7 +81,11 @@ struct Host {
     HWND window{};
     Win32FrameOutput* output{};
     fs::path root{};
-    Win32OriginalDirectDraw graphics{};
+    // The faithful build draws with the original DirectDraw 7 objects; an
+    // enhanced output supplies its own renderer. Exactly one exists.
+    std::unique_ptr<Win32GameRenderer> renderer;
+    Win32GameRenderer& graphics;
+    Win32OriginalDirectDraw* directdraw{};  // null in the enhanced build
     Win32OriginalDirectSound audio{};
     // The x86 build can use the original DLL as a reference.
     // The x64 build uses the reconstructed Bink1 backends exclusively.
@@ -117,6 +121,8 @@ struct Host {
 
     explicit Host(fs::path original_root,bool skip,int profile,Win32FrameOutput* sink)
         :output(sink),root(std::move(original_root)),
+         renderer(sink?sink->create_renderer():std::make_unique<Win32OriginalDirectDraw>()),
+         graphics(*renderer),directdraw(renderer->directdraw()),
          movies(graphics,audio,root,
                 native_bink_opt_in(L"BTB_EXPERIMENTAL_NATIVE_BINK_AUDIO"),
                 native_bink_opt_in(L"BTB_EXPERIMENTAL_NATIVE_BINK_VIDEO")),
@@ -142,7 +148,7 @@ struct Host {
             // Never initialize DirectDraw or create a hidden primary surface.
             if constexpr(sizeof(void*)!=8){out_error="Enhanced Vulkan runtime requires x64 native Bink";return false;}
             if(!output->initialize(window,out_error))return false;
-            if(!graphics.initialize_packed(window,*output,out_error))return false;
+            if(!graphics.initialized()){out_error="enhanced output has no scene";return false;}
             graphics.set_dialog_owner(window);
             // Every original bitmap, decoded and uploaded in the background
             // while the intro plays, so no screen waits for one.
@@ -155,8 +161,8 @@ struct Host {
                 if(ext==".bmp"&&it->is_regular_file(scan_error))bitmaps.push_back(it->path());
             }
             output->scene()->preload(std::move(bitmaps));
-        }else if(FAILED(original_win32::initialize_display_for_game_window(
-            window,display::DisplayMode::Windowed,graphics,out_error)))
+        }else if(!directdraw||FAILED(original_win32::initialize_display_for_game_window(
+            window,display::DisplayMode::Windowed,*directdraw,out_error)))
             return false;
         if(!audio.initialize(window,out_error))return false;
         // Every original WAV is read into memory in the background (both
@@ -310,8 +316,9 @@ struct Host {
         callbacks.check_directdraw_cooperative=+[](void* context)
             ->original_active_frame::U32 {
             const auto& h=*static_cast<Host*>(context);
+            // Only DirectDraw has a cooperative level to lose.
             return static_cast<original_active_frame::U32>(
-                h.graphics.cooperative_status());
+                h.directdraw?h.directdraw->cooperative_status():S_OK);
         };
         callbacks.reset_display_manager=+[](void* context)
             ->original_active_frame::U32 {
@@ -319,9 +326,11 @@ struct Host {
             const auto mode=h.retail_window.windowed
                 ? display::DisplayMode::Windowed
                 : display::DisplayMode::Fullscreen;
+            // The enhanced output owns its swapchain; nothing to reset.
+            if(!h.directdraw)return 0U;
             try{return static_cast<original_active_frame::U32>(
                 original_win32::create_or_reset_display_manager(
-                    h.window,mode,h.graphics,h.error));}
+                    h.window,mode,*h.directdraw,h.error));}
             catch(...){h.error="Native display reset exception";return 0x80004005U;}
         };
         callbacks.present_original_game_frame=+[](void* context)
@@ -339,7 +348,7 @@ struct Host {
         };
         callbacks.restore_all_surfaces=+[](void* context) {
             auto& h=*static_cast<Host*>(context);
-            (void)h.graphics.restore_for_frame(h.error);
+            if(h.directdraw)(void)h.directdraw->restore_for_frame(h.error);
         };
         callbacks.sleep_ms=+[](original_active_frame::U32 ms,void*) {
             Sleep(ms);
@@ -419,7 +428,7 @@ LRESULT CALLBACK native_window_proc(
         return 0;
     }
     const auto original_result=original_win32::main_window_proc_recompiled(
-        hwnd,msg,wp,lp,host->retail_window,host->graphics,host->error);
+        hwnd,msg,wp,lp,host->retail_window,host->directdraw,host->error);
     if(msg==0x212 || msg==0x232)
         host->original_frame.last_time_ms=
             host->retail_window.last_input_ms;

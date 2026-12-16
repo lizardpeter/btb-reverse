@@ -103,26 +103,26 @@ int main() {
     assert(render_original_certificate(
         profile,original_brown,frame,error));
     assert(frame.draws.size()==4);
-    assert(frame.draws[0].source_asset==
+    assert(frame.draws[0].bitmap.name()==
            "Data/SubGameFirework/certificate.bmp");
     assert(frame.draws[0].x==0 && frame.draws[0].y==0);
-    assert(frame.draws[1].source_asset==
+    assert(frame.draws[1].bitmap.name()==
            "Data/ui/enter name boxed font.bmp");
     assert(frame.draws[1].x==476 && frame.draws[1].y==135);
     assert(frame.draws[1].source_rectangle->bottom==19);
     assert(frame.draws[2].x==486);
     assert(frame.draws[2].source_rectangle->left==20);
-    assert(frame.draws[3].source_asset=="Data/ui/fonttools.bmp");
+    assert(frame.draws[3].bitmap.name()=="Data/ui/fonttools.bmp");
     assert(frame.draws[3].x==471 && frame.draws[3].y==156);
     assert(frame.draws[3].source_rectangle->left==200);
     assert(frame.draws[3].source_rectangle->right==250);
     assert(frame.draws[3].source_rectangle->bottom==45);
     draw_original_certificate_print_hover(frame,false);
-    assert(frame.draws.back().source_asset==
+    assert(frame.draws.back().bitmap.name()==
            "Data/SubGameFirework/certprint.bmp");
     assert(frame.draws.back().x==292 && frame.draws.back().y==417);
     draw_original_certificate_print_hover(frame,true);
-    assert(frame.draws.back().source_asset==
+    assert(frame.draws.back().bitmap.name()==
            "Data/SubGameFirework/certprintdep.bmp");
 
     profile.name_glyph_codes[1]=200;

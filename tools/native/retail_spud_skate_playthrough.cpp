@@ -55,7 +55,7 @@ void play(const fs::path& root,int difficulty,int quality,bool maze_completed) {
         audit.observe(step.effects);voices.observe(step.effects);
         const auto digits=skate::score_render_plan(prior_score);
         std::size_t digit_index=0;
-        for(const auto& d:step.effects.draws)if(d.source_asset=="Data/SubGameSpudSkate/skatespudscore.bmp"){
+        for(const auto& d:step.effects.draws)if(d.bitmap.name()=="Data/SubGameSpudSkate/skatespudscore.bmp"){
             check(digit_index<digits.count&&d.source_rectangle&&d.source_rectangle->left==digits.digits[digit_index].source_left,"incorrect pre-update score display");++digit_index;
         }
         check(digit_index==digits.count,"missing score digits");

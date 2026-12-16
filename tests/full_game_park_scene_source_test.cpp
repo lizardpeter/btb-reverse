@@ -22,23 +22,23 @@ int main() {
     auto s=initial();
     RetailParkScenePlan plan;std::string error;
     assert(plan_retail_park_scene(s,plan,error)&&plan.draws.size()==2);
-    assert(plan.draws[0].source_asset==p::kRetailParkBackground.summer);
+    assert(plan.draws[0].bitmap.name()==p::kRetailParkBackground.summer);
     assert(!plan.draws[0].color_keyed&&plan.draws[1].color_keyed);
     set(s,300,400,1,0,100,100,201); // tree feet depth=257
     set(s,301,400,0,1,200,200,201); // bush feet depth=234
     set(s,302,400,2,4,10,50,201); // bench depth=120
     assert(plan_retail_park_scene(s,plan,error));
     assert(plan.draws.size()==5);
-    assert(plan.draws[1].source_asset==p::kRetailDecorationSheets[2].summer);
-    assert(plan.draws[2].source_asset==p::kRetailDecorationSheets[0].summer);
-    assert(plan.draws[3].source_asset==p::kRetailDecorationSheets[1].summer);
+    assert(plan.draws[1].bitmap.name()==p::kRetailDecorationSheets[2].summer);
+    assert(plan.draws[2].bitmap.name()==p::kRetailDecorationSheets[0].summer);
+    assert(plan.draws[3].bitmap.name()==p::kRetailDecorationSheets[1].summer);
     assert((plan.draws[2].source_rectangle==Rect{124,0,248,65}));
     auto sorted=plan.sorted_slots;std::sort(sorted.begin(),sorted.end());
     for(std::size_t i=0;i<sorted.size();++i)assert(sorted[i]==i);
     s.state(p::TrailingStateIndex::Season)=1;
     assert(plan_retail_park_scene(s,plan,error));
-    assert(plan.draws[0].source_asset==p::kRetailParkBackground.winter);
-    assert(plan.draws[3].source_asset==p::kRetailDecorationSheets[1].winter);
+    assert(plan.draws[0].bitmap.name()==p::kRetailParkBackground.winter);
+    assert(plan.draws[3].bitmap.name()==p::kRetailDecorationSheets[1].winter);
     set(s,0,100,0,0,20,20,0);
     set(s,1,101,0,0,20,20,198);
     set(s,2,7,1,0,25,25,199);

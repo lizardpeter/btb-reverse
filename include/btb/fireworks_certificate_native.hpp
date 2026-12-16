@@ -29,7 +29,7 @@ namespace btb::fireworks {
         return false;
     }
     frame.draws.push_back({
-        "Data/SubGameFirework/certificate.bmp",0,0,std::nullopt,false
+        full_game::bitmap<"Data/SubGameFirework/certificate.bmp">(),0,0,std::nullopt,false
     });
     int name_width=0;
     for(int i=0;i<player.name_length;++i) {
@@ -52,7 +52,7 @@ namespace btb::fireworks {
         auto rect=brown_font[idx];
         ++rect.bottom; // retail inclusive bottom from font-data table
         frame.draws.push_back({
-            "Data/ui/enter name boxed font.bmp",left,
+            full_game::bitmap<"Data/ui/enter name boxed font.bmp">(),left,
             kCertificateNameY,rect,true
         });
         left+=rect.right-rect.left;
@@ -60,7 +60,7 @@ namespace btb::fireworks {
     if(player.badge_index>=0) {
         const auto src=certificate_badge_source_rect(player.badge_index);
         frame.draws.push_back({
-            "Data/ui/fonttools.bmp",kCertificateBadgeX,kCertificateBadgeY,
+            full_game::bitmap<"Data/ui/fonttools.bmp">(),kCertificateBadgeX,kCertificateBadgeY,
             full_game::Rect{src.left,src.top,src.right,src.bottom},true
         });
     }
@@ -75,8 +75,8 @@ namespace btb::fireworks {
 inline void draw_original_certificate_print_hover(
     full_game::ActivityFrameOutput& frame,bool pressed) {
     frame.draws.push_back({
-        pressed ? "Data/SubGameFirework/certprintdep.bmp"
-                : "Data/SubGameFirework/certprint.bmp",
+        pressed ? full_game::bitmap<"Data/SubGameFirework/certprintdep.bmp">()
+                : full_game::bitmap<"Data/SubGameFirework/certprint.bmp">(),
         292,417,std::nullopt,true
     });
 }

@@ -342,7 +342,7 @@ NativeSessionFrame NativeGameSession::tick(
         std::string detail="original frame asset resolution failed";
         for(const auto& draw:resources.draws) {
             if(!draw.source.found()) {
-                detail += "\nBitmap: "+draw.original.source_asset+
+                detail += "\nBitmap: "+draw.original.bitmap.name()+
                           " ("+draw.source.error+")";
                 break;
             }
@@ -479,12 +479,12 @@ NativeSessionFrame NativeGameSession::tick(
        !cursor_effects.capture_original_help &&
        !cursor_effects.suppress_original_default_cursor) {
         const Draw cursor=cursor_effects.original_cursor_draw.value_or(Draw{
-            "Data/ui/cursor.bmp",std::clamp(input.pointer_x,0,621),
+            bitmap<"Data/ui/cursor.bmp">(),std::clamp(input.pointer_x,0,621),
             std::clamp(input.pointer_y,0,461),Rect{0,0,19,19},true});
-        auto resolved=effects_.assets().resolve(cursor.source_asset);
+        auto resolved=effects_.assets().resolve(cursor.bitmap);
         if(!resolved.found()) {
             fail(frame,PhysicalPresentationStage::AssetResolve,
-                 "original cursor "+cursor.source_asset+": "+resolved.error);
+                 "original cursor "+cursor.bitmap.name()+": "+resolved.error);
             return frame;
         }
         if(!device_.draw_transient_cursor({cursor,std::move(resolved)},error)){
