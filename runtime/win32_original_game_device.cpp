@@ -1,5 +1,6 @@
 #include "btb/win32_original_game_device.hpp"
 #include "btb/win32_retail_print_provider.hpp"
+#include "btb/win32_original_directdraw.hpp"
 
 #if defined(_WIN32)
 namespace btb::full_game {
@@ -81,12 +82,12 @@ bool Win32OriginalGameDevice::draw_replay_ordered(
 }
 
 bool Win32OriginalGameDevice::print_current_frame(std::string& error) {
-    if(draw_.packed_mode()){
-        display::PackedFrameSnapshot frame;
-        return draw_.capture_current_frame(frame,error)&&Win32RetailPrintProvider::print_packed_frame(frame,draw_.window_handle(),error);
-    }
-    return Win32RetailPrintProvider::print_original_backbuffer(
-        draw_.bink_render_target(),draw_.window_handle(),error);
+    if(auto* dd=draw_.directdraw())
+        return Win32RetailPrintProvider::print_original_backbuffer(
+            dd->bink_render_target(),draw_.window_handle(),error);
+    display::PackedFrameSnapshot frame;
+    return draw_.capture_current_frame(frame,error)&&
+        Win32RetailPrintProvider::print_packed_frame(frame,draw_.window_handle(),error);
 }
 
 bool Win32OriginalGameDevice::present(std::string& error) {

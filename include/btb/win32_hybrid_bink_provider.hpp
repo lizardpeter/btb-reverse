@@ -12,13 +12,13 @@
 namespace btb::full_game {
 class Win32HybridBinkProvider final : public OriginalBinkProvider {
 public:
-    Win32HybridBinkProvider(Win32OriginalDirectDraw& renderer,
+    Win32HybridBinkProvider(Win32GameRenderer& renderer,
                             Win32OriginalDirectSound& audio,
                             std::filesystem::path root,
                             bool experimental_audio=false,
                             bool experimental_video=false)
         : native_(renderer,audio,sizeof(void*)==8||experimental_audio),
-          retail_(renderer,std::move(root)),
+          retail_(renderer.directdraw(),std::move(root)),
           native_enabled_(sizeof(void*)==8||experimental_video||experimental_audio) {}
     void cancel_global_movie() noexcept;
     [[nodiscard]] bool set_global_paused(bool paused,std::string& error) override {

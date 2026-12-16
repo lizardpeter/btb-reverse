@@ -1,7 +1,7 @@
 #pragma once
 #if defined(_WIN32)
 #include "btb/full_game_spud_skate.hpp"
-#include "btb/win32_original_directdraw.hpp"
+#include "btb/win32_game_renderer.hpp"
 #include "btb/win32_native_movie_surface.hpp"
 #include "btb/native_spud_skate_movie_bank.hpp"
 #include "btb/win32_retail_spud_skate_movies.hpp"
@@ -11,7 +11,7 @@
 namespace btb::full_game {
 class Win32NativeSpudSkateMovies final : public SpudSkateMovieSource {
 public:
- explicit Win32NativeSpudSkateMovies(Win32OriginalDirectDraw& d);
+ explicit Win32NativeSpudSkateMovies(Win32GameRenderer& d);
  ~Win32NativeSpudSkateMovies() override;
  bool open(const std::array<std::filesystem::path,5>&,std::string&) override;
  bool observe(SpudSkateMovieFrame&,std::string&) override;
@@ -22,7 +22,7 @@ public:
  bool blit_selected(std::string&);
 private:
  bool pace(std::uint64_t,std::string&);
- Win32OriginalDirectDraw& draw_;
+ Win32GameRenderer& draw_;
  NativeSpudSkateMovieBank bank_;
  std::array<Win32NativeMovieSurface,5> surfaces_{};
  std::chrono::steady_clock::time_point origin_{};
@@ -30,8 +30,8 @@ private:
 };
 class Win32HybridSpudSkateMovies final : public SpudSkateMovieSource {
 public:
- Win32HybridSpudSkateMovies(Win32OriginalDirectDraw& d,std::filesystem::path root,bool enabled)
- :native_(d),retail_(d,std::move(root)),enabled_(sizeof(void*)==8||enabled){}
+ Win32HybridSpudSkateMovies(Win32GameRenderer& d,std::filesystem::path root,bool enabled)
+ :native_(d),retail_(d.directdraw(),std::move(root)),enabled_(sizeof(void*)==8||enabled){}
  bool open(const std::array<std::filesystem::path,5>&,std::string&) override;
  bool observe(SpudSkateMovieFrame&,std::string&) override;
  bool select_quality(spud_skate::StuntQuality,std::string&) override;

@@ -136,20 +136,22 @@ bool SpudSkateDriver::queue_result_sounds(
 void SpudSkateDriver::append_authentic_bitmap_draws(
     ActivityFrameOutput& out,int displayed_score,bool show_overlay) const {
     out.draws.push_back({
-        "Data/SubGameSpudSkate/minimised.bmp",0,0,{},false});
+        bitmap<"Data/SubGameSpudSkate/minimised.bmp">(),0,0,{},false});
     if(show_overlay)if(const auto overlay=
             spud_skate::overlay_surface_for_quality(state_.quality)) {
         const auto idx=static_cast<int>(*overlay)-
             static_cast<int>(spud_skate::SurfaceKind::NormalOverlay);
+        static const std::array<BitmapRef,3> overlays{
+            bitmap<"Data/SubGameSpudSkate/1.bmp">(),
+            bitmap<"Data/SubGameSpudSkate/2.bmp">(),
+            bitmap<"Data/SubGameSpudSkate/3.bmp">()};
         if(idx>=0 && idx<3)out.draws.push_back({
-            std::string("Data/SubGameSpudSkate/")+
-                static_cast<char>('1'+idx)+".bmp",
-            267,415,{},true});
+            overlays[static_cast<std::size_t>(idx)],267,415,{},true});
     }
     const auto digits=spud_skate::score_render_plan(displayed_score);
     for(std::size_t i=0;i<digits.count;++i) {
         const auto& digit=digits.digits[i];
-        out.draws.push_back({"Data/SubGameSpudSkate/skatespudscore.bmp",
+        out.draws.push_back({bitmap<"Data/SubGameSpudSkate/skatespudscore.bmp">(),
             digit.x,digit.y,
             Rect{digit.source_left,digit.source_top,
                  digit.source_right,digit.source_bottom},true});

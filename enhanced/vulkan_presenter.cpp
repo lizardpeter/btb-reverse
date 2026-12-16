@@ -11,6 +11,7 @@
 #include "presentation_policy.hpp"
 #include "vulkan_scene.hpp"
 #include "vulkan_swapchain.hpp"
+#include "win32_scene_renderer.hpp"
 
 #include "btb/bmp_decoder.hpp"
 
@@ -295,6 +296,9 @@ public:
     }
 
     full_game::FrameScene* scene() noexcept override { return &scene_; }
+    std::unique_ptr<full_game::Win32GameRenderer> create_renderer() override {
+        return std::make_unique<Win32SceneRenderer>(*this);
+    }
 
     bool present(const full_game::ResolvedDraw* cursor, std::string& error) override {
         cursor_.reset();

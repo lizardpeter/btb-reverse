@@ -12,7 +12,8 @@ void bitmap(ActivityFrameOutput& o,std::string_view name,int x,int y,
     std::optional<p::Rect> r={},std::optional<Rect> clip={}) {
     std::optional<Rect> source;
     if(r)source=Rect{r->left,r->top,r->right,r->bottom};
-    o.draws.push_back({std::string(name),x,y,source,true,clip});
+    // Names are catalog constants or literals (static storage).
+    o.draws.push_back({catalog_bitmap(name),x,y,source,true,clip});
 }
 bool inside(p::Rect r,int x,int y){return r.left<x&&x<r.right&&r.top<y&&y<r.bottom;}
 int maximum_page(int m){return m==2?3:m==3?0:2;}
@@ -118,7 +119,7 @@ bool RetailParkDesignerNativeService::compose_print_label(ActivityFrameOutput& o
     int x=320-width/2;
     for(int i=0;i<profile.name_length;++i){
         auto r=glyphs[static_cast<std::size_t>(profile.name_glyph_codes[static_cast<std::size_t>(i)])];
-        out.draws.push_back({"Data/ui/enter name boxed font.bmp",x,420,
+        out.draws.push_back({bitmap<"Data/ui/enter name boxed font.bmp">(),x,420,
             Rect{r.left,r.top,r.right,r.bottom+1},true});
         x+=r.right-r.left;
     }

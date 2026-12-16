@@ -202,7 +202,7 @@ public:
             output.retain_original_global_movie_pixels=true;
         else
             output.draws.push_back({
-                "Data/ui/original.bmp",0,0,std::nullopt,false
+                BitmapRef::load("Data/ui/original.bmp"),0,0,std::nullopt,false
             });
         return output;
     }
@@ -219,7 +219,7 @@ public:
     ActivityFrameOutput advance(const ActivityFrameInput& input) override {
         ActivityFrameOutput out;
         out.draws.push_back({
-            "Data/ui/original.bmp",0,0,std::nullopt,false
+            BitmapRef::load("Data/ui/original.bmp"),0,0,std::nullopt,false
         });
         out.request_original_frame_print=input.click_pulse;
         return out;
@@ -234,7 +234,7 @@ public:
     bool initialize(int,std::string& error) override {error.clear();return true;}
     ActivityFrameOutput advance(const ActivityFrameInput& input) override {
         ActivityFrameOutput out;
-        out.draws.push_back({"Data/ui/original.bmp",0,0});
+        out.draws.push_back({BitmapRef::load("Data/ui/original.bmp"),0,0});
         if(input.click_pulse) {
             out.save_and_unload=true;
             out.next_saved_state=static_cast<int>(btb::game_flow::State::GolfInit);
@@ -253,7 +253,7 @@ public:
     void synchronize_finale_gate(btb::progress::FinaleGate) noexcept override {}
     ActivityFrameOutput advance(const ActivityFrameInput& input) override {
         ActivityFrameOutput out;
-        out.draws.push_back({"Data/ui/replay.bmp",0,0,std::nullopt,true});
+        out.draws.push_back({BitmapRef::load("Data/ui/replay.bmp"),0,0,std::nullopt,true});
         if(input.click_pulse)out.negative_ui_action=-20;
         return out;
     }
@@ -272,7 +272,7 @@ public:
     ActivityFrameOutput advance(const ActivityFrameInput& input) override {
         ActivityFrameOutput result;
         result.draws.push_back({
-            "Data/ui/original.bmp",0,0,std::nullopt,false
+            BitmapRef::load("Data/ui/original.bmp"),0,0,std::nullopt,false
         });
         if (input.click_pulse) {
             result.negative_ui_action=-5;
@@ -503,7 +503,7 @@ int main() {
         assert(instruction.submitted);
         assert(instruction.prepared.resources.draws.size() == 1);
         assert(device.received_draws.size() == 1);
-        assert(device.received_draws[0].source_asset ==
+        assert(device.received_draws[0].bitmap.name() ==
                "Data/ui/original.bmp");
 
         // Pre-game Start must close the independent looping Bink before
@@ -1273,7 +1273,7 @@ int main() {
         auto hover=session->tick(input,false,false);
         assert(hover.submitted&&hover.prepared.game.dispatch.intercept==btb::game_flow::Intercept::ContextualHelp);
         assert(device.overlay_draws.size()==1);
-        assert(device.overlay_draws.front().source_asset=="Data/ui/help cursor.bmp");
+        assert(device.overlay_draws.front().bitmap.name()=="Data/ui/help cursor.bmp");
         input.pointer_x=30;input.pointer_y=440;input.pointer_release_pulse=true;
         auto exit=session->tick(input,false,false);
         assert(exit.submitted&&device.overlay_draws.empty());
@@ -1337,9 +1337,9 @@ int main() {
         assert(device.global_close==1&&device.walk_close==1);
         assert(device.movie_operations==std::vector<std::string>({"close global","close walkthrough","observe"}));
         assert(frame.prepared.game.effects.draws.size()==1);
-        assert(frame.prepared.game.effects.draws[0].source_asset=="Data/ui/credits1.bmp");
+        assert(frame.prepared.game.effects.draws[0].bitmap.name()=="Data/ui/credits1.bmp");
         frame=session->tick({.click_pulse=true},true,false);
-        assert(frame.submitted&&frame.prepared.game.effects.draws[0].source_asset=="Data/ui/credits2.bmp");
+        assert(frame.submitted&&frame.prepared.game.effects.draws[0].bitmap.name()=="Data/ui/credits2.bmp");
         frame=session->tick({.click_pulse=true},true,false);
         assert(frame.submitted&&game->globals().dispatcher.shutdown_phase==btb::application::ShutdownPhase::FinalTeardown);
         assert(device.global_close==1&&device.walk_close==1);

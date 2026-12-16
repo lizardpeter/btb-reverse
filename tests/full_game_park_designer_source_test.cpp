@@ -22,7 +22,7 @@ struct FakeNativePark final : ParkDesignerNativeService {
         if(fail_draw){error="no original Park bitmap surface";return false;}
         assert(bounds[0][0][0].vertices.size()==4);
         (void)data;
-        output.draws.push_back({"fixture:original-DYP-backdrop",0,0});
+        output.draws.push_back({BitmapRef::load("fixture:original-DYP-backdrop"),0,0});
         return true;
     }
     bool update_editor(SaveData& data,const btb::park_designer::BoundAreas&,

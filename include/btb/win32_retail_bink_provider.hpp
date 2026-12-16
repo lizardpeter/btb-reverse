@@ -27,7 +27,7 @@ inline constexpr int kOriginalWalkthroughMovieHeight=179;
 class Win32RetailBinkProvider final : public OriginalBinkProvider {
 public:
     Win32RetailBinkProvider(
-        Win32OriginalDirectDraw& renderer,
+        Win32OriginalDirectDraw* renderer,  // nullptr: no DirectDraw (enhanced)
         std::filesystem::path installed_retail_root)
         : renderer_(renderer),root_(std::move(installed_retail_root)) {}
     ~Win32RetailBinkProvider() override;
@@ -57,7 +57,7 @@ private:
     [[nodiscard]] bool decode_walkthrough_frame(std::string& error);
     void close_global() noexcept;
     void release_walkthrough() noexcept;
-    Win32OriginalDirectDraw& renderer_;
+    Win32OriginalDirectDraw* renderer_{};
     std::filesystem::path root_;
     Win32OriginalBinkExports exports_{};
     int volume_percent_{80};

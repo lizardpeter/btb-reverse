@@ -31,6 +31,14 @@ std::string surface_name(const gr::Tables& t,gr::Surface surface,int index) {
     return {};
 }
 
+// Golf's loaded surfaces (registered once, then by index). The names of
+// Bob, spectators and objects come from the course file, the same each play.
+BitmapRef surface_bitmap(const gr::Tables& t,gr::Surface s,int index) {
+    static BitmapTable table;
+    return table.get(static_cast<std::size_t>(s),static_cast<std::size_t>(index),
+                     [&]{return surface_name(t,s,index);});
+}
+
 class FrameHost final : public gr::Host {
 public:
     FrameHost(retail::OriginalRetailRandom& random,const gr::Tables& tables,
@@ -44,7 +52,7 @@ public:
             if(r->right<=r->left||r->bottom<=r->top)return;   // BltFast refuses it
             source=Rect{r->left,r->top,r->right,r->bottom};
         }
-        out_.draws.push_back({surface_name(tables_,s,index),x,y,source,true});
+        out_.draws.push_back({surface_bitmap(tables_,s,index),x,y,source,true});
     }
     void play(int id,int priority,int sound_class,bool interruptible) override {
         submit({AudioOperation::ManagedSoundId,{},id,priority,sound_class,interruptible});

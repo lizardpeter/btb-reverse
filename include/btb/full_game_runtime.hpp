@@ -1,5 +1,6 @@
 #pragma once
 
+#include "btb/bitmap_ref.hpp"
 #include "btb/game_flow.hpp"
 #include "btb/front_end_ui.hpp"
 #include "btb/full_game_menu_actions.hpp"
@@ -142,7 +143,7 @@ struct Rect {
     friend bool operator==(const Rect&,const Rect&) = default;
 };
 struct Draw {
-    std::string source_asset{};
+    BitmapRef bitmap{};
     int x{};
     int y{};
     std::optional<Rect> source_rectangle{};
@@ -523,7 +524,7 @@ private:
     int volume_percent_{80};
     bool options_configured_{};
     std::vector<Draw> last_presentable_draws_{};
-    std::vector<std::string> credits_{};
+    std::vector<BitmapRef> credits_{};  // registered when credits.txt is read
     std::size_t credit_index_{};
     int credit_start_cs_{};
     [[nodiscard]] GameFrame advance_impl(const ActivityFrameInput&);

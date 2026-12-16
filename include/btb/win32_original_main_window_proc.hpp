@@ -23,7 +23,8 @@ struct WindowServices {
 };
 [[nodiscard]] std::optional<LRESULT> main_window_proc_recompiled(
  HWND hwnd,UINT msg,WPARAM wp,LPARAM lp,RetailWindowState& state,
- full_game::Win32OriginalDirectDraw& graphics,std::string& error,
+ // nullptr when the renderer is not DirectDraw (enhanced build).
+ full_game::Win32OriginalDirectDraw* graphics,std::string& error,
  WindowServices services={});
 }
 #endif

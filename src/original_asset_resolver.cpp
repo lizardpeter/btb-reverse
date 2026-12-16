@@ -183,6 +183,25 @@ AssetResolution OriginalAssetResolver::resolve(
     return result;
 }
 
+AssetResolution OriginalAssetResolver::resolve(BitmapRef bitmap) const {
+    if (!bitmap) {
+        return {AssetResolutionStatus::InvalidOriginalPath, {}, "no bitmap"};
+    }
+    const auto index = bitmap.id() - 1;
+    {
+        std::lock_guard lock(cache_->mutex);
+        if (index < cache_->by_bitmap.size() && cache_->by_bitmap[index].found())
+            return cache_->by_bitmap[index];
+    }
+    auto result = resolve(std::string_view(bitmap.name()));
+    if (result.found()) {
+        std::lock_guard lock(cache_->mutex);
+        if (cache_->by_bitmap.size() <= index) cache_->by_bitmap.resize(index + 1);
+        cache_->by_bitmap[index] = result;
+    }
+    return result;
+}
+
 AssetResolution OriginalAssetResolver::resolve_uncached(
     const std::vector<std::string>& pieces) const {
 

@@ -2,7 +2,7 @@
 
 #if defined(_WIN32)
 #include "btb/full_game_native_session.hpp"
-#include "btb/win32_original_directdraw.hpp"
+#include "btb/win32_game_renderer.hpp"
 #include <functional>
 #include <utility>
 #include "btb/win32_original_directsound.hpp"
@@ -51,7 +51,7 @@ public:
 class Win32OriginalGameDevice final : public NativeGameDevice {
 public:
     Win32OriginalGameDevice(
-        Win32OriginalDirectDraw& draw,
+        Win32GameRenderer& draw,
         Win32OriginalDirectSound& audio,
         OriginalBinkProvider& bink,
         std::function<bool(std::string&)> activity_movie_overlay={})
@@ -99,7 +99,7 @@ public:
     [[nodiscard]] bool present(std::string& error) override;
 
 private:
-    Win32OriginalDirectDraw& draw_;
+    Win32GameRenderer& draw_;
     Win32OriginalDirectSound& audio_;
     OriginalBinkProvider& bink_;
     std::function<bool(std::string&)> activity_movie_overlay_{};

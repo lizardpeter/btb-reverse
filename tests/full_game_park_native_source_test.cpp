@@ -11,7 +11,7 @@ namespace fs=std::filesystem;
 using namespace btb::full_game;
 using S=p::TrailingStateIndex;
 static bool asset(const ActivityFrameOutput& f,std::string_view name) {
-    return std::any_of(f.draws.begin(),f.draws.end(),[&](const Draw& d){return d.source_asset==name;});
+    return std::any_of(f.draws.begin(),f.draws.end(),[&](const Draw& d){return d.bitmap.name()==name;});
 }
 int main(){
     auto root=fs::temp_directory_path()/"btb_full_game_park_native";
@@ -70,12 +70,12 @@ int main(){
     const auto& label1=f.draws[f.draws.size()-3];
     const auto& badge=f.draws[f.draws.size()-2];
     const auto& bar=f.draws.back();
-    assert(label0.source_asset=="Data/ui/enter name boxed font.bmp"&&label0.x==310&&label0.y==420);
+    assert(label0.bitmap.name()=="Data/ui/enter name boxed font.bmp"&&label0.x==310&&label0.y==420);
     assert(label1.x==322&&label1.y==420);
     assert(label0.source_rectangle->bottom==36);
-    assert(badge.source_asset=="Data/ui/fonttools.bmp"&&badge.x==220&&badge.y==420);
+    assert(badge.bitmap.name()=="Data/ui/fonttools.bmp"&&badge.x==220&&badge.y==420);
     assert(badge.source_rectangle->left==100&&badge.source_rectangle->bottom==45);
-    assert(bar.source_asset=="Data/ui/printbar.bmp"&&bar.x==0&&bar.y==0);
+    assert(bar.bitmap.name()=="Data/ui/printbar.bmp"&&bar.x==0&&bar.y==0);
     f=step(550,440,true);
     assert(f.open_yes_no_confirmation&&f.yes_no_context==3);
     ActivityFrameInput decline{};decline.confirmation_resolved=true;

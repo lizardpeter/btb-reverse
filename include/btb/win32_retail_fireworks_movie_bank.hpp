@@ -21,7 +21,7 @@ namespace btb::full_game {
 class Win32RetailFireworksMovieBank final {
 public:
     Win32RetailFireworksMovieBank(
-        Win32OriginalDirectDraw& draw,
+        Win32OriginalDirectDraw* draw,  // nullptr: no DirectDraw (enhanced)
         std::filesystem::path installed_game_root)
         :draw_(draw),root_(std::move(installed_game_root)) {}
     ~Win32RetailFireworksMovieBank();
@@ -65,7 +65,7 @@ private:
     [[nodiscard]] bool load_original_bink_dll(std::string& error);
     [[nodiscard]] bool reject_and_close(
         std::string reason,std::string& error);
-    Win32OriginalDirectDraw& draw_;
+    Win32OriginalDirectDraw* draw_{};
     std::filesystem::path root_;
     Win32OriginalBinkExports dll_{};
     std::array<std::vector<std::uint8_t>,23> bytes_{};

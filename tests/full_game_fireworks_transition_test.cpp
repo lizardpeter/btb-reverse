@@ -236,7 +236,7 @@ int main() {
     assert(playing.audio[1].sound_id==fw::kCrowdEndSoundId);
     assert(shows.editor().internal_state==fw::InternalState::ShowPlayback);
     assert(shows.shared_back_available()&&shows.shared_back_starts_replay());
-    assert(playing.draws.back().source_asset=="Data/SubGameFirework/minimised.bmp");
+    assert(playing.draws.back().bitmap.name()=="Data/SubGameFirework/minimised.bmp");
     assert(playing.draws.back().color_keyed&&playing.draws.back().after_activity_movie);
     assert(!shows.advance({
         .managed_sound_playing=true,.elapsed_centiseconds=461,
@@ -252,14 +252,14 @@ int main() {
         .pointer_x=320,.pointer_y=440});
     assert(!certificate.fatal_error);
     assert(certificate.draws.size()==5);
-    assert(certificate.draws[0].source_asset==
+    assert(certificate.draws[0].bitmap.name()==
            "Data/SubGameFirework/certificate.bmp");
-    assert(certificate.draws[1].source_asset==
+    assert(certificate.draws[1].bitmap.name()==
            "Data/ui/enter name boxed font.bmp");
     assert(certificate.draws[1].x==476);
-    assert(certificate.draws[3].source_asset==
+    assert(certificate.draws[3].bitmap.name()==
            "Data/ui/fonttools.bmp");
-    assert(certificate.draws[4].source_asset==
+    assert(certificate.draws[4].bitmap.name()==
            "Data/SubGameFirework/certprint.bmp");
     assert(certificate.audio.size()==1);
     assert(certificate.audio[0].sound_id==143);
@@ -271,7 +271,7 @@ int main() {
         .pointer_x=320,.pointer_y=440,.click_pulse=true});
     assert(!printing.fatal_error);
     assert(printing.request_original_frame_print);
-    assert(printing.draws.back().source_asset==
+    assert(printing.draws.back().bitmap.name()==
            "Data/ui/printbar.bmp");
     assert(printing.draws.back().x==0);
     assert(printing.draws.back().y==0);

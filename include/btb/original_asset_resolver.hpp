@@ -1,5 +1,6 @@
 #pragma once
 
+#include "btb/bitmap_ref.hpp"
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -49,6 +50,8 @@ public:
 
     [[nodiscard]] AssetResolution resolve(
         std::string_view original_filename) const;
+    // A registered bitmap: resolved once, then answered from a table by id.
+    [[nodiscard]] AssetResolution resolve(BitmapRef bitmap) const;
 
     [[nodiscard]] const std::filesystem::path& installed_root() const noexcept {
         return installed_root_;
@@ -71,6 +74,7 @@ private:
     struct Cache {
         std::mutex mutex;
         std::unordered_map<std::string, AssetResolution> found;
+        std::vector<AssetResolution> by_bitmap;  // index id - 1; empty path = not yet
     };
     std::shared_ptr<Cache> cache_{std::make_shared<Cache>()};
 };

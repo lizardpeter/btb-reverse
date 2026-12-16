@@ -111,14 +111,14 @@ public:
     [[nodiscard]] bool configure_retail_replay_backdrop(
         game_flow::State setup) {
         using game_flow::State;
-        const char* path=nullptr;
+        BitmapRef path{};
         switch(setup) {
         case State::PlayAgainYesNoSetup:
-            path="Data/ui/playagain/playagainnodiff.bmp";break;
+            path=bitmap<"Data/ui/playagain/playagainnodiff.bmp">();break;
         case State::PlayAgainDifficultySetup:
-            path="Data/ui/playagain/playagain3.bmp";break;
+            path=bitmap<"Data/ui/playagain/playagain3.bmp">();break;
         case State::FireworksReplayChoiceSetup:
-            path="Data/ui/editplay/Fireworkplayagain.bmp";break;
+            path=bitmap<"Data/ui/editplay/Fireworkplayagain.bmp">();break;
         default:return false;
         }
         const auto* pair=generic_front_end_pair_for_state(setup);

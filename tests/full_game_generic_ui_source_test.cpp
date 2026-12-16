@@ -116,7 +116,7 @@ int main() {
     auto hover_click = root.advance(click);
     assert(hover_click.kind == FrameKind::FrontEndUpdated);
     assert(hover_click.effects.draws.size() == 1);
-    assert(hover_click.effects.draws[0].source_asset ==
+    assert(hover_click.effects.draws[0].bitmap.name() ==
            "Data/ui/subact/music.bmp");
     assert(hover_click.effects.audio.size() == 3);
     assert(hover_click.effects.audio[0].sound_id == 80);
@@ -165,7 +165,7 @@ int main() {
         assert(replay.initialize(record,gate,err));
         const auto frame=replay.advance({});
         assert(!frame.draws.empty());
-        assert(frame.draws.front().source_asset==example.path);
+        assert(frame.draws.front().bitmap.name()==example.path);
         assert(frame.draws.front().color_keyed);
     }
 

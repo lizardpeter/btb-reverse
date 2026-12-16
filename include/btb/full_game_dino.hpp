@@ -56,8 +56,9 @@ private:
     dino::Species species_{dino::Species::Raptor};
     dino::Difficulty difficulty_{dino::Difficulty::Easy};
     std::string level_folder_{};
-    std::string background_{};
-    std::vector<std::string> pieces_{};
+    // Registered when the level loads, as the original's level init did.
+    BitmapRef background_{};
+    std::vector<BitmapRef> pieces_{};
     int player_index_{-1};
     bool startup_pending_{};
     bool completion_started_{};

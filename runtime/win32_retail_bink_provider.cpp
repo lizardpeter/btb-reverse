@@ -146,7 +146,7 @@ bool Win32RetailBinkProvider::open_global(
 #else
     if(!ensure_original_dll(error))return false;
     close_global();
-    if(!renderer_.bink_render_target()) {
+    if(!renderer_||!renderer_->bink_render_target()) {
         error="original DirectDraw7 Bink render surface unavailable";
         return false;
     }
@@ -196,7 +196,7 @@ bool Win32RetailBinkProvider::service(
         error.clear();
         return true;
     }
-    auto* surface=renderer_.bink_render_target();
+    auto* surface=renderer_->bink_render_target();
     if(!surface) {
         error="Bink render target was destroyed while movie active";
         return false;
@@ -280,6 +280,7 @@ void Win32RetailBinkProvider::release_walkthrough() noexcept {
 bool Win32RetailBinkProvider::open_walkthrough(
     const std::filesystem::path& movie,
     std::string& error) {
+    if(!renderer_){error="the original Bink DLL needs the DirectDraw renderer";return false;}
 #if defined(_WIN64)
     (void)movie;
     return ensure_original_dll(error);
@@ -315,7 +316,7 @@ bool Win32RetailBinkProvider::open_walkthrough(
         error="failed to read original in-memory walkthrough Bink";
         return false;
     }
-    if(!renderer_.create_bink_offscreen_surface(
+    if(!renderer_->create_bink_offscreen_surface(
            kOriginalWalkthroughMovieWidth,
            kOriginalWalkthroughMovieHeight,walkthrough_surface_,error)) {
         release_walkthrough();
@@ -435,7 +436,7 @@ bool Win32RetailBinkProvider::render_walkthrough_overlay(
     // PE32 0x00428195..0x004281A5 pushes (x=0x3F,y=0x9D)
     // when invoking DecodeAndBlitBinkFrame(0x408F70). The
     // original DD7 playback surface is 282x179 (0x4281D0).
-    return renderer_.blit_bink_offscreen_surface(
+    return renderer_->blit_bink_offscreen_surface(
         walkthrough_surface_,
         kOriginalWalkthroughMovieWidth,kOriginalWalkthroughMovieHeight,
         kOriginalWalkthroughMovieX,kOriginalWalkthroughMovieY,error);

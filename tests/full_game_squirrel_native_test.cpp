@@ -90,28 +90,28 @@ int main() {
         assert(intro2.effects.audio.size()==1 && intro2.effects.audio[0].sound_id==632);
         auto intro3=game.advance({});
         assert(intro3.effects.audio.size()==1 && intro3.effects.audio[0].sound_id==644);
-        assert(rendered.effects.draws[0].source_asset==
+        assert(rendered.effects.draws[0].bitmap.name()==
             "Data\\SubGameSquirrel\\level"+std::to_string(difficulty+1)+".bmp");
         assert(rendered.effects.draws[0].source_rectangle->right==620);
         int connector_art=0,nut_piles=0,conveyor_art=0,squirrel_art=0;
         int hook_layer=-1,first_choice=-1,squirrel_layer=-1,layer=0;
         for(const auto& draw:rendered.effects.draws) {
-            if(draw.source_asset=="Data\\SubGameSquirrel\\hook.bmp") {
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\hook.bmp") {
                 hook_layer=layer;
                 assert(draw.x==200 && draw.y==0 && draw.source_rectangle);
                 assert(draw.source_rectangle->top==436 && draw.source_rectangle->right==47);
                 assert(draw.source_rectangle->bottom==445);
             }
-            if(draw.source_asset=="Data\\SubGameSquirrel\\eyes.bmp") {
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\eyes.bmp") {
                 assert(draw.source_rectangle && draw.source_rectangle->left==5*128);
             }
-            if(draw.source_asset=="Data\\SubGameSquirrel\\mouth.bmp") {
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\mouth.bmp") {
                 assert(draw.source_rectangle && draw.source_rectangle->left==120);
             }
-            if(draw.source_asset=="Data\\SubGameSquirrel\\allconveyor.bmp" && first_choice<0)first_choice=layer;
-            if(draw.source_asset=="Data\\SubGameSquirrel\\squriel_1_86.bmp")squirrel_layer=layer;
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\allconveyor.bmp" && first_choice<0)first_choice=layer;
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\squriel_1_86.bmp")squirrel_layer=layer;
             ++layer;
-            if(draw.source_asset=="Data\\SubGameSquirrel\\all.bmp" &&
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\all.bmp" &&
                draw.source_rectangle &&
                (draw.x==36||draw.x==196||draw.x==356||draw.x==516)) {
                 ++connector_art;
@@ -119,11 +119,11 @@ int main() {
                        draw.source_rectangle->left==89);
                 assert(draw.source_rectangle->bottom==133);
             }
-            if(draw.source_asset=="Data\\SubGameSquirrel\\nutpile.bmp")
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\nutpile.bmp")
                 ++nut_piles;
-            if(draw.source_asset=="Data\\SubGameSquirrel\\conveyor.bmp")
+            if(draw.bitmap.name()=="Data\\SubGameSquirrel\\conveyor.bmp")
                 ++conveyor_art;
-            if(draw.source_asset==
+            if(draw.bitmap.name()==
                     "Data\\SubGameSquirrel\\squriel_1_86.bmp") {
                 ++squirrel_art;
                 assert(draw.source_rectangle);
@@ -212,7 +212,7 @@ int main() {
                 if(prior_phase==1)++outgoing;
                 if(prior_phase==2)++incoming;
                 for(const auto& draw:frame.effects.draws)
-                    if(draw.source_asset=="Data\\SubGameSquirrel\\allconveyor.bmp" &&
+                    if(draw.bitmap.name()=="Data\\SubGameSquirrel\\allconveyor.bmp" &&
                        !driver->placement().carrying) {
                         assert(draw.x>=0 && draw.source_rectangle);
                         assert(draw.x+draw.source_rectangle->right-draw.source_rectangle->left<=640);

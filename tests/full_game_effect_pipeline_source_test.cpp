@@ -31,7 +31,7 @@ int main() {
     GameFrame source{};
     source.kind = FrameKind::ActivityUpdated;
     source.effects.draws.push_back({
-        "data\\subgameopen\\MUSIC_01.BMP",0,0,std::nullopt,false
+        BitmapRef::load("data\\subgameopen\\MUSIC_01.BMP"),0,0,std::nullopt,false
     });
     source.effects.audio.push_back({
         AudioOperation::ManagedSoundId,{},510,50,2
@@ -65,7 +65,7 @@ int main() {
 
     GameFrame missing{};
     missing.effects.draws.push_back({
-        "Data/SubGameOpen/missing.bmp",0,0,std::nullopt,true
+        BitmapRef::load("Data/SubGameOpen/missing.bmp"),0,0,std::nullopt,true
     });
     missing.effects.audio.push_back({
         AudioOperation::ManagedSoundId,{},599,50,2

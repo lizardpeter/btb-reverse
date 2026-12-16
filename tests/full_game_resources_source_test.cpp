@@ -21,8 +21,8 @@ int main() {
 
     OriginalAssetResolver resolver(root);
     std::vector<Draw> draws{
-        {"data\\subgameopen\\music_01.BMP",0,0,std::nullopt,false},
-        {"Data\\SubGameOpen\\missing.bmp",42,30,
+        {BitmapRef::load("data\\subgameopen\\music_01.BMP"),0,0,std::nullopt,false},
+        {BitmapRef::load("Data\\SubGameOpen\\missing.bmp"),42,30,
             Rect{0,0,16,16},true},
     };
 
@@ -70,8 +70,8 @@ int main() {
     assert(!resolve_game_frame_assets(OriginalAssetResolver(root),{},loop).ready_for_submission());
     // Repeated requests retain the same resolved source and draw order.
     const std::vector<Draw> repeated{
-        {"Data/SubGameOpen/music_01.bmp",7,8},
-        {"Data/SubGameOpen/music_01.bmp",17,18}
+        {BitmapRef::load("Data/SubGameOpen/music_01.bmp"),7,8},
+        {BitmapRef::load("Data/SubGameOpen/music_01.bmp"),17,18}
     };
     const auto repeated_frame=resolve_game_frame_assets(resolver,repeated,{});
     assert(repeated_frame.ready_for_submission());

@@ -136,7 +136,7 @@ int run(const fs::path& shaders, Headless& h, std::uint32_t max_tile, VkDeviceSi
         const auto path = dir / ("b" + std::to_string(i) + ".bmp");
         write_bmp(path, sizes[i][0], sizes[i][1], rng, i % 2 == 0);
         ResolvedDraw d;
-        d.original.source_asset = path.filename().string();
+        d.original.bitmap = btb::full_game::BitmapRef::load(path.filename().string());
         d.source.status = btb::full_game::AssetResolutionStatus::FoundInstalled;
         d.source.absolute_path = path;
         bitmaps.push_back(d);
@@ -217,7 +217,7 @@ int run(const fs::path& shaders, Headless& h, std::uint32_t max_tile, VkDeviceSi
             cpu.clear(c, error); gpu.clear(c, error);
         } else if (op < 70) {
             auto d = bitmaps[std::size_t(rnd(0, 8))];
-            const auto idx = std::size_t(std::stoi(d.original.source_asset.substr(1)));
+            const auto idx = std::size_t(std::stoi(d.original.bitmap.name().substr(1)));
             const int bw = sizes[idx][0], bh = sizes[idx][1];
             d.original.x = rnd(-200, 700);
             d.original.y = rnd(-200, 560);

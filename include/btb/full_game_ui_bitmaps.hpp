@@ -26,6 +26,7 @@ public:
 
 private:
     std::array<std::string,kRetailBackdropCount> paths_{};
+    std::array<BitmapRef,kRetailBackdropCount> bitmaps_{};  // registered by read()
     bool loaded_{};
 };
 

@@ -310,6 +310,7 @@ void VulkanScene::shutdown() noexcept {
     for (auto& [path, t] : textures_)
         for (auto& tile : t.tiles) destroy_tile(tile);
     textures_.clear();
+    by_bitmap_.clear();
     for (auto& tile : retired_tiles_) destroy_tile(tile);
     retired_tiles_.clear();
     texture_bytes_ = 0;
@@ -510,6 +511,7 @@ void VulkanScene::trim_textures(VkDeviceSize incoming) {
                 oldest = it;
         if (oldest == textures_.end()) return;
         retire(oldest->second);
+        std::replace(by_bitmap_.begin(), by_bitmap_.end(), &oldest->second, static_cast<Texture*>(nullptr));
         textures_.erase(oldest);
     }
 }
@@ -586,11 +588,21 @@ std::string VulkanScene::preload_key(const std::filesystem::path& path) {
 }
 
 bool VulkanScene::texture(const full_game::ResolvedDraw& draw, Texture*& out, std::string& error) {
-    if (!draw.source.found()) { error = "unresolved bitmap " + draw.original.source_asset; return false; }
+    if (!draw.source.found()) { error = "unresolved bitmap " + draw.original.bitmap.name(); return false; }
+    const auto id = draw.original.bitmap.id();
+    if (!id) { error = "draw has no bitmap"; return false; }
+    if (by_bitmap_.size() < id) by_bitmap_.resize(id);
+    auto& known = by_bitmap_[id - 1];
+    if (known) {
+        known->last_used = recording_id_;
+        out = known;
+        return true;
+    }
+    // First draw of this handle: find the file's texture (maybe preloaded).
     const auto key = preload_key(draw.source.absolute_path);
     if (auto it = textures_.find(key); it != textures_.end()) {
         it->second.last_used = recording_id_;
-        out = &it->second;
+        out = known = &it->second;
         return true;
     }
     // Preloaded but not uploaded yet: take it. Not decoded yet: decode now.
@@ -606,7 +618,9 @@ bool VulkanScene::texture(const full_game::ResolvedDraw& draw, Texture*& out, st
         preload_paths_.erase(key);
     }
     if (!have && !display::decode_bmp_file(draw.source.absolute_path, decoded, error)) return false;
-    return add_texture(draw.source.absolute_path, decoded, out, error);
+    if (!add_texture(draw.source.absolute_path, decoded, out, error)) return false;
+    by_bitmap_[id - 1] = out;  // add_texture may evict: index again
+    return true;
 }
 
 bool VulkanScene::add_texture(const std::filesystem::path& path, display::DecodedBitmap& decoded, Texture*& out,
@@ -749,7 +763,7 @@ bool VulkanScene::record_blit(const Image& target, const full_game::ResolvedDraw
     const auto src = d.source_rectangle.value_or(full_game::Rect{0, 0, w, h});
     if (src.left < 0 || src.top < 0 || src.right > w || src.bottom > h || src.right <= src.left ||
         src.bottom <= src.top) {
-        error = "sprite rectangle invalid: " + d.source_asset; return false;
+        error = "sprite rectangle invalid: " + d.bitmap.name(); return false;
     }
     const auto c = full_game::retail_clip_blt_to_rect(src, d.x, d.y,
                                                       d.destination_clip.value_or(full_game::Rect{0, 0, 640, 480}));

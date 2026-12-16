@@ -103,12 +103,12 @@ int main() {
         step=game.advance({.elapsed_centiseconds=0});
         assert(step.kind==fg::FrameKind::ActivityUpdated);
         assert(!step.effects.fatal_error);
-        assert(step.effects.draws[0].source_asset=="Data\\SubGameSpudMaze\\screen1.bmp");
+        assert(step.effects.draws[0].bitmap.name()=="Data\\SubGameSpudMaze\\screen1.bmp");
         bool drew_border=false,drew_spot=false,drew_bob=false;
         for(const auto& d:step.effects.draws) {
-            drew_border|=d.source_asset=="Data\\SubGameSpudMaze\\screenborder.bmp";
-            drew_spot|=d.source_asset=="Data\\SubGameSpudMaze\\1-1.bmp";
-            if(d.source_asset=="Data\\SubGameSpudMaze\\repair.bmp") {
+            drew_border|=d.bitmap.name()=="Data\\SubGameSpudMaze\\screenborder.bmp";
+            drew_spot|=d.bitmap.name()=="Data\\SubGameSpudMaze\\1-1.bmp";
+            if(d.bitmap.name()=="Data\\SubGameSpudMaze\\repair.bmp") {
                 drew_bob=true;
                 // Facing right with the hammer: row 0, column 30+frame.
                 assert(d.source_rectangle&&d.source_rectangle->top==0&&
@@ -149,7 +149,7 @@ int main() {
                 if(a.operation==fg::AudioOperation::ManagedSoundId&&a.sound_id>=0x2C9&&a.sound_id<=0x2CD)
                     narration.push_back(a.sound_id);
             for(const auto& d:step.effects.draws)
-                bentley_drawn|=d.source_asset=="Data\\SubGameSpudMaze\\bentley.bmp";
+                bentley_drawn|=d.bitmap.name()=="Data\\SubGameSpudMaze\\bentley.bmp";
             if(step.effects.save_and_unload)break;
         }
         assert(bentley_drawn);

@@ -63,7 +63,8 @@ void retail_qsort(std::span<std::size_t> records,Index lo,Index hi,Compare compa
 
 void draw(std::vector<Draw>& out,std::string_view asset,int x,int y,
           std::optional<p::Rect> crop={},bool key=true) {
-    Draw d{std::string(asset),x,y,{},key};
+    // Every name drawn here comes from the constexpr retail catalog.
+    Draw d{catalog_bitmap(asset),x,y,{},key};
     if(crop)d.source_rectangle=Rect{crop->left,crop->top,crop->right,crop->bottom};
     out.push_back(std::move(d));
 }

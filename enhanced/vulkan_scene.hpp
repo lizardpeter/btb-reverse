@@ -192,7 +192,12 @@ private:
     VkPipeline blit_pipeline_{}, movie_pipeline_{};
     VkDescriptorPool pool_descriptors_{};
     VkDescriptorPool movie_descriptors_{};
+    // Textures belong to files (preload knows files, not game handles);
+    // draws find theirs through by_bitmap_, indexed by BitmapRef id, so the
+    // frame path never builds or hashes a path. Entries point into
+    // textures_ (node-based: stable) and are cleared when one is evicted.
     std::unordered_map<std::string, Texture> textures_{};  // by preload_key()
+    std::vector<Texture*> by_bitmap_{};
     std::vector<Tile> retired_tiles_{};
     std::vector<Block> blocks_{};
     VkDeviceSize texture_bytes_{};

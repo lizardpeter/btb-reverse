@@ -40,7 +40,7 @@ struct LeaveProbe final : ActivityDriver {
         ++updates;
         assert(!input.click_pulse || !allow_back);
         ActivityFrameOutput out;
-        out.draws.push_back({"fixture.bmp",0,0});
+        out.draws.push_back({BitmapRef::load("fixture.bmp"),0,0});
         return out;
     }
     bool unload(std::string& error) override {++unloads;error.clear();return true;}
@@ -208,8 +208,8 @@ int main() {
         assert(frame.kind==FrameKind::Intercept);
         assert(frame.dispatch.intercept==btb::game_flow::Intercept::ProgressScreen);
         assert(frame.effects.draws.size()==3);
-        assert(frame.effects.draws[0].source_asset=="Data/ui/Progress-screen.bmp");
-        assert(frame.effects.draws[1].source_asset=="Data/ui/star.bmp");
+        assert(frame.effects.draws[0].bitmap.name()=="Data/ui/Progress-screen.bmp");
+        assert(frame.effects.draws[1].bitmap.name()=="Data/ui/star.bmp");
         assert(frame.effects.draws[1].x==282&&frame.effects.draws[1].y==307);
         assert(frame.effects.draws[2].x==282&&frame.effects.draws[2].y==184);
         ActivityFrameInput pointer{};
@@ -319,7 +319,7 @@ int main() {
         assert(frame.dispatch.intercept==btb::game_flow::Intercept::ShutdownOrCredits);
         assert(frame.close_original_global_movie);
         assert(frame.effects.audio.size()==3);
-        assert(frame.effects.draws.front().source_asset=="credits1.bmp");
+        assert(frame.effects.draws.front().bitmap.name()=="credits1.bmp");
     }
 
     // Quit cancellation and confirmation do not mutate or delete profiles.
@@ -336,7 +336,7 @@ int main() {
         in.pointer_release_pulse=true;
         auto frame=root->advance(in);
         assert(!root->globals().dispatcher.whole_game_quit_active);
-        assert(frame.effects.draws.front().source_asset=="Data/ui/main/quitmain.bmp");
+        assert(frame.effects.draws.front().bitmap.name()=="Data/ui/main/quitmain.bmp");
         root->globals().dispatcher.whole_game_quit_active=true;
         in.pointer_x=240;in.random_value=3;
         frame=root->advance(in);
@@ -348,13 +348,13 @@ int main() {
         root->advance(in);
         assert(root->globals().dispatcher.shutdown_phase==btb::application::ShutdownPhase::BeginCredits);
         frame=root->advance(in);
-        assert(frame.effects.draws.front().source_asset=="credits1.bmp");
+        assert(frame.effects.draws.front().bitmap.name()=="credits1.bmp");
         in.elapsed_centiseconds=499;
-        assert(root->advance(in).effects.draws.front().source_asset=="credits1.bmp");
+        assert(root->advance(in).effects.draws.front().bitmap.name()=="credits1.bmp");
         in.elapsed_centiseconds=500;
-        assert(root->advance(in).effects.draws.front().source_asset=="credits2.bmp");
+        assert(root->advance(in).effects.draws.front().bitmap.name()=="credits2.bmp");
         in.click_pulse=true;
-        assert(root->advance(in).effects.draws.front().source_asset=="credits3.bmp");
+        assert(root->advance(in).effects.draws.front().bitmap.name()=="credits3.bmp");
         root->advance(in);
         assert(root->globals().dispatcher.shutdown_phase==btb::application::ShutdownPhase::FinalTeardown);
     }

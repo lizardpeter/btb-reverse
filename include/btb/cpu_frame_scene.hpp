@@ -7,6 +7,8 @@
 #include "btb/packed_scene.hpp"
 
 #include <array>
+#include <optional>
+#include <vector>
 #include <filesystem>
 #include <unordered_map>
 
@@ -16,7 +18,7 @@ class CpuFrameScene final : public FrameScene {
     struct Bitmap { unsigned width{}, height{}; std::vector<std::uint8_t> bgra; };
     PackedScene scene_{};
     std::array<display::PackedFrameSnapshot, kSlots> slots_{};
-    std::unordered_map<std::filesystem::path, Bitmap> bitmaps_{};
+    std::vector<std::optional<Bitmap>> bitmaps_{};  // by BitmapRef id
     std::unordered_map<Surface, NativeMoviePixels> surfaces_{};
     Surface next_surface_{1};
 
@@ -31,17 +33,19 @@ public:
         scene_.clear(color); error.clear(); return true;
     }
     bool draw(const ResolvedDraw& draw, std::string& error) override {
-        if (!draw.source.found()) { error = "unresolved bitmap " + draw.original.source_asset; return false; }
-        auto it = bitmaps_.find(draw.source.absolute_path);
-        if (it == bitmaps_.end()) {
+        if (!draw.source.found()) { error = "unresolved bitmap " + draw.original.bitmap.name(); return false; }
+        const auto id = draw.original.bitmap.id();
+        if (!id) { error = "draw has no bitmap"; return false; }
+        if (bitmaps_.size() < id) bitmaps_.resize(id);
+        auto& slot = bitmaps_[id - 1];
+        if (!slot) {
             display::DecodedBitmap decoded;
             if (!display::decode_bmp_file(draw.source.absolute_path, decoded, error)) return false;
-            it = bitmaps_.emplace(draw.source.absolute_path,
-                                  Bitmap{decoded.width, decoded.height, std::move(decoded.bgra)}).first;
+            slot = Bitmap{decoded.width, decoded.height, std::move(decoded.bgra)};
         }
-        const auto& b = it->second;
+        const auto& b = *slot;
         if (!scene_.blit(b.bgra, b.width, b.height, draw.original)) {
-            error = "sprite rectangle invalid: " + draw.original.source_asset; return false;
+            error = "sprite rectangle invalid: " + draw.original.bitmap.name(); return false;
         }
         error.clear(); return true;
     }

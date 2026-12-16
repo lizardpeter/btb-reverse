@@ -47,7 +47,7 @@ END.bmp
 
     const auto draw=table.backdrop(22);
     assert(draw);
-    assert(draw->source_asset ==
+    assert(draw->bitmap.name() ==
            "Data\\ui\\subact\\music.bmp");
     assert(draw->x == 0 && draw->y == 0);
     assert(!draw->color_keyed);

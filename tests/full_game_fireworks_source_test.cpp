@@ -65,7 +65,7 @@ int main() {
     auto editor = root.advance({});
     assert(editor.kind == FrameKind::ActivityUpdated);
     assert(!editor.effects.draws.empty());
-    assert(editor.effects.draws[0].source_asset ==
+    assert(editor.effects.draws[0].bitmap.name() ==
            "Data\\SubGameFirework\\graph\\Bk_01e.bmp");
     assert(!editor.effects.draws[0].color_keyed);
 
@@ -84,7 +84,7 @@ int main() {
     assert(live->sequence().at(1,2) == FireworkType::LargeRed);
     bool found_bitmap=false;
     for (const auto& draw : committed.effects.draws) {
-        if (draw.source_asset ==
+        if (draw.bitmap.name() ==
             "Data\\SubGameFirework\\graph\\red_large_01.bmp") {
             found_bitmap=true;
             assert(draw.color_keyed);

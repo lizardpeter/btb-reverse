@@ -103,10 +103,16 @@ std::string animation_path(const std::string& base,int frame) {
     if(base.empty()||base=="NULL")return {};
     return base+(frame>0?std::to_string(frame):std::string{})+".bmp";
 }
-void add_ui_art(std::vector<Draw>& draws,std::string path,int x,int y,
+BitmapRef ui_bitmap(const std::string& path) {
+    return path.empty()||path=="NULL"?BitmapRef{}:BitmapRef::load(path);
+}
+BitmapRef frame_of(const std::vector<BitmapRef>& frames,int frame) {
+    return frame>=0&&static_cast<std::size_t>(frame)<frames.size()
+        ?frames[static_cast<std::size_t>(frame)]:BitmapRef{};
+}
+void add_ui_art(std::vector<Draw>& draws,BitmapRef image,int x,int y,
                 bool keyed=false) {
-    if(!path.empty()&&path!="NULL")
-        draws.push_back({std::move(path),x,y,std::nullopt,keyed});
+    if(image)draws.push_back({image,x,y,std::nullopt,keyed});
 }
 }
 
@@ -126,40 +132,68 @@ MenuPointerStep resolve_menu_pointer(
     return step;
 }
 
+const std::vector<ReplacementArt>& GenericUiCatalog::art(std::size_t screen) const {
+    static const std::vector<ReplacementArt> none;
+    if(screen>=replacements.size())return none;
+    if(art_.size()!=replacements.size())art_.assign(replacements.size(),std::nullopt);
+    auto& slot=art_[screen];
+    if(!slot)slot=register_replacement_art(replacements[screen].records);
+    return *slot;
+}
+
+std::vector<ReplacementArt> register_replacement_art(
+    const std::vector<front_end::ReplacementRecord>& records) {
+    std::vector<ReplacementArt> rows;
+    rows.reserve(records.size());
+    for(const auto& row:records) {
+        auto& images=rows.emplace_back();
+        for(int f=0;f<row.hover_frame_count;++f)
+            images.hover.push_back(ui_bitmap(animation_path(row.hover_bitmap_base,f)));
+        for(int f=0;f<row.secondary_frame_count;++f)
+            images.secondary.push_back(ui_bitmap(animation_path(row.secondary_bitmap_base,f)));
+        images.optional=ui_bitmap(row.optional_surface);
+        images.pressed=ui_bitmap(row.pressed_bitmap);
+    }
+    return rows;
+}
+
 void append_generic_ui_difficulty_art(
     std::vector<Draw>& draws,
     const std::vector<front_end::ReplacementRecord>& records,
+    const std::vector<ReplacementArt>& art,
     const std::vector<front_end::ReplacementRuntimeState>& runtime,
     int difficulty) {
-    if(difficulty<0||difficulty>2||runtime.size()!=records.size())return;
+    if(difficulty<0||difficulty>2||runtime.size()!=records.size()||
+       art.size()!=records.size())return;
     for(std::size_t i=0;i<records.size();++i) {
         const auto& row=records[i];
         if(row.target_state_or_action!=-2-difficulty||row.hover_frame_count<=0)continue;
         // 00428816..00428845: BltFast at the record's first pair (+0x570/+0x574).
-        add_ui_art(draws,animation_path(row.hover_bitmap_base,
-            runtime[i].hover_animation_frame),row.x,row.y);
+        add_ui_art(draws,frame_of(art[i].hover,runtime[i].hover_animation_frame),
+            row.x,row.y);
     }
 }
 
 void append_generic_ui_art(
     std::vector<Draw>& draws,
     const std::vector<front_end::ReplacementRecord>& records,
+    const std::vector<ReplacementArt>& art,
     std::vector<front_end::ReplacementRuntimeState>& runtime,
     std::optional<std::size_t> hovered,bool held,int& secondary_delay,
     bool draw_hover) {
-    if(runtime.size()!=records.size())return;
+    if(runtime.size()!=records.size()||art.size()!=records.size())return;
     // The source counter counts down from five through zero, then wraps.
     const bool idle_step=--secondary_delay<0;
     if(idle_step)secondary_delay=5;
     if(hovered&&*hovered<records.size()&&draw_hover) {
         const auto& row=records[*hovered];
         const auto& state=runtime[*hovered];
+        const auto& images=art[*hovered];
         if(row.hover_frame_count>0)
-            add_ui_art(draws,animation_path(row.hover_bitmap_base,
-                state.hover_animation_frame),row.x,row.y);
-        add_ui_art(draws,row.optional_surface,row.secondary_x,
-                   row.secondary_y,true);
-        if(held)add_ui_art(draws,row.pressed_bitmap,row.x,row.y);
+            add_ui_art(draws,frame_of(images.hover,state.hover_animation_frame),
+                row.x,row.y);
+        add_ui_art(draws,images.optional,row.secondary_x,row.secondary_y,true);
+        if(held)add_ui_art(draws,images.pressed,row.x,row.y);
     }
     for(std::size_t i=0;i<records.size();++i) {
         if(hovered&&*hovered==i)continue;
@@ -168,8 +202,8 @@ void append_generic_ui_art(
         if(row.secondary_frame_count<=0)continue;
         if(idle_step)state.secondary_animation_frame=
             (state.secondary_animation_frame+1)%row.secondary_frame_count;
-        add_ui_art(draws,animation_path(row.secondary_bitmap_base,
-            state.secondary_animation_frame),row.secondary_x,row.secondary_y);
+        add_ui_art(draws,frame_of(art[i].secondary,state.secondary_animation_frame),
+            row.secondary_x,row.secondary_y);
     }
 }
 
@@ -218,6 +252,8 @@ bool ActivitySelectDriver::initialize(
     captured_area_.reset();
     replacement_runtime_.clear();
     replacement_runtime_.reserve(records.size());
+    // 00429150 registers the screen's bitmaps as it loads.
+    (void)catalog_.art(kSelectIndex);
     for (std::size_t i = 0; i < records.size(); ++i) {
         replacement_runtime_.push_back(
             front_end::initialize_replacement_runtime(
@@ -338,7 +374,7 @@ ActivityFrameOutput ActivitySelectDriver::advance_frame(
             records[i], replacement_runtime_[i]));
     }
 
-    append_generic_ui_art(out.draws,records,replacement_runtime_,
+    append_generic_ui_art(out.draws,records,catalog_.art(1),replacement_runtime_,
                           hovered,pointer.depressed,secondary_delay_,
                           current==prior||pointer.depressed);
     if (pointer.activate && hovered) {

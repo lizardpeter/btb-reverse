@@ -240,7 +240,7 @@ public:
 private:
     void record_draw(const fg::ResolvedDraw& d, const char* api) {
         const auto& o = d.original;
-        const std::string tag = d.source.found() ? rel(d.source.absolute_path) : o.source_asset;
+        const std::string tag = d.source.found() ? rel(d.source.absolute_path) : o.bitmap.name();
         std::ostringstream row;
         row << "[" << frame << "," << json_string(api) << ",0,0," << json_string(tag) << ",";
         if (o.source_rectangle)

@@ -2,16 +2,21 @@
 #if defined(_WIN32)
 #include <windows.h>
 #include "btb/frame_scene.hpp"
+#include "btb/win32_game_renderer.hpp"
+#include <memory>
 #include <string>
 namespace btb::full_game {
 // Enhanced presentation sink. The faithful host passes nullptr and keeps the
-// original DirectDraw 7 path. An output owns a FrameScene: the host renders
-// each game frame into it and then calls present().
+// original DirectDraw 7 path. An output owns a FrameScene and makes the
+// renderer that draws the game into it (create_renderer); that renderer
+// calls present() with each finished frame.
 class Win32FrameOutput {
 public:
     virtual ~Win32FrameOutput()=default;
     virtual bool initialize(HWND,std::string&)=0;
     [[nodiscard]] virtual FrameScene* scene() noexcept=0;
+    // The game renderer for this output (the host owns it).
+    [[nodiscard]] virtual std::unique_ptr<Win32GameRenderer> create_renderer()=0;
     // The frame in scene() is complete. cursor is the default arrow drawn
     // last this frame (its FrameScene::Slot::PresentedCursorless holds the
     // frame without it), or nullptr.

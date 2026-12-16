@@ -198,7 +198,8 @@ bool GameRoot::configure_credits(std::istream& source,std::string& error) {
     if(source.bad()||!source.eof()||candidate.empty()){
         error="credits.txt is empty or unreadable";return false;
     }
-    credits_=std::move(candidate);
+    credits_.clear();
+    for(const auto& name:candidate)credits_.push_back(BitmapRef::load(name));
     error.clear();return true;
 }
 
@@ -470,7 +471,7 @@ GameFrame GameRoot::advance(const ActivityFrameInput& sample) {
                 contextual_help_.last_region=i;
             }
         }
-        result.effects.draws.push_back({"Data/ui/help cursor.bmp",
+        result.effects.draws.push_back({bitmap<"Data/ui/help cursor.bmp">(),
             sample.pointer_x,sample.pointer_y,{},true});
         return result;
     }
@@ -511,7 +512,7 @@ GameFrame GameRoot::advance(const ActivityFrameInput& sample) {
         // popup needs the distinct controller overlay at (92,305).
         if(popup||!on_profile)
             result.effects.draws.push_back({sample.pointer_button_held&&!popup?
-                "Data/ui/helpreddep.bmp":"Data/ui/helpred.bmp",
+                bitmap<"Data/ui/helpreddep.bmp">():bitmap<"Data/ui/helpred.bmp">(),
                 popup?92:14,popup?305:418,{},true});
         if(!help_hover_)result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},455,50,2});
         if(sample.pointer_release_pulse){
@@ -676,10 +677,10 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             }
             result.effects.draws=modal_background_;
             result.effects.original_modal_background_count=modal_background_.size();
-            result.effects.draws.push_back({"Data/ui/options/optionsscreen.bmp",options_x_,options_y_,{},true});
+            result.effects.draws.push_back({bitmap<"Data/ui/options/optionsscreen.bmp">(),options_x_,options_y_,{},true});
             const int width=slider_right_-slider_left_;
             // Draw using the pre-update percentage, like 004298AE.
-            result.effects.draws.push_back({"Data/ui/options/pointer.bmp",
+            result.effects.draws.push_back({bitmap<"Data/ui/options/pointer.bmp">(),
                 slider_left_+volume_percent_*width/100,150,{},true});
             if(options_voice_pending_&&!input.managed_sound_playing){
                 options_voice_pending_=false;globals_.dispatcher.options_active=false;
@@ -695,7 +696,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             }
             if(x>276&&x<393&&y>253&&y<312){
                 result.effects.draws.push_back({input.pointer_button_held?
-                    "Data/ui/options/optokdep.bmp":"Data/ui/options/optoksel.bmp",276,253,{},false});
+                    bitmap<"Data/ui/options/optokdep.bmp">():bitmap<"Data/ui/options/optoksel.bmp">(),276,253,{},false});
                 if(input.pointer_release_pulse&&!options_voice_pending_){
                     options_voice_pending_=true;
                     result.effects.audio.push_back({AudioOperation::StopManagedSounds});
@@ -708,7 +709,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             // 00429AA0 is distinct from both delete and leave-activity.
             result.effects.draws=modal_background_;
             result.effects.original_modal_background_count=modal_background_.size();
-            result.effects.draws.push_back({"Data/ui/main/quitmain.bmp",0,0,{},true});
+            result.effects.draws.push_back({bitmap<"Data/ui/main/quitmain.bmp">(),0,0,{},true});
             if(quit_voice_pending_){
                 if(!input.managed_sound_playing){
                     globals_.dispatcher.whole_game_quit_active=false;
@@ -720,8 +721,8 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             const int x=input.pointer_x,y=input.pointer_y;
             const int hit=y>260&&y<316?(x>220&&x<305?0:x>334&&x<420?1:-1):-1;
             if(hit>=0){
-                const char* art=hit==0?(input.pointer_button_held?"Data/ui/playagain/payesdep.bmp":"Data/ui/playagain/payessel.bmp"):
-                    (input.pointer_button_held?"Data/ui/playagain/panodep.bmp":"Data/ui/playagain/panosel.bmp");
+                const BitmapRef art=hit==0?(input.pointer_button_held?bitmap<"Data/ui/playagain/payesdep.bmp">():bitmap<"Data/ui/playagain/payessel.bmp">()):
+                    (input.pointer_button_held?bitmap<"Data/ui/playagain/panodep.bmp">():bitmap<"Data/ui/playagain/panosel.bmp">());
                 result.effects.draws.push_back({art,hit==0?220:334,260,{},false});
                 if(hit!=modal_hover_)
                     result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},453+hit,50,2});
@@ -754,14 +755,14 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 progress_intro_pending_=false;
                 result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},954,50,2,true});
             }
-            result.effects.draws.push_back({"Data/ui/Progress-screen.bmp",0,0,{},false});
+            result.effects.draws.push_back({bitmap<"Data/ui/Progress-screen.bmp">(),0,0,{},false});
             const auto& record=globals_.player_progress[
                 static_cast<std::size_t>(*globals_.active_profile)];
             for(std::size_t slot=progress::kRetailProgressFirst;
                 slot<=progress::kRetailProgressLast;++slot){
                 const auto pos=progress::progress_star_position(slot);
                 if(record.values[slot]>0)
-                    result.effects.draws.push_back({"Data/ui/star.bmp",pos.x,pos.y,{},true});
+                    result.effects.draws.push_back({bitmap<"Data/ui/star.bmp">(),pos.x,pos.y,{},true});
                 const auto group=progress::narration_group(slot);
                 if(group.count&&input.pointer_position_valid&&
                    input.pointer_x>=pos.x&&input.pointer_x<=pos.x+30&&
@@ -782,7 +783,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 input.pointer_y>420&&input.pointer_y<465;
             if(back){
                 result.effects.draws.push_back({input.pointer_button_held?
-                    "Data/ui/backreddep.bmp":"Data/ui/backred.bmp",574,418,{},true});
+                    bitmap<"Data/ui/backreddep.bmp">():bitmap<"Data/ui/backred.bmp">(),574,418,{},true});
                 if(!progress_back_hover_)
                     result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},456,50,2});
                 if(input.pointer_release_pulse){
@@ -791,7 +792,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 }
             }else if(help_button){
                 result.effects.draws.push_back({input.pointer_button_held?
-                    "Data/ui/helpreddep.bmp":"Data/ui/helpred.bmp",14,418,{},true});
+                    bitmap<"Data/ui/helpreddep.bmp">():bitmap<"Data/ui/helpred.bmp">(),14,418,{},true});
                 if(!progress_help_hover_)
                     result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},455,50,2});
                 if(help_configured_&&help_exit_delay_==0&&input.pointer_release_pulse){
@@ -824,13 +825,13 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
                 else if(!error.empty()){result.kind=FrameKind::ActivityFailed;result.error=std::move(error);return result;}
             }
             result.effects.original_modal_background_count=result.effects.draws.size();
-            const char* backdrop=nullptr;
-            if(leave)backdrop="Data/ui/main/quitmain.bmp";
+            BitmapRef backdrop{};
+            if(leave)backdrop=bitmap<"Data/ui/main/quitmain.bmp">();
             // Adapter context numbers are not unique. Select by activity.
-            else if(initialized_activity_==ActivityId::ParkDesigner)backdrop="Data/ui/Deleteallobjects.bmp";
-            else if(initialized_activity_==ActivityId::BobsBand)backdrop="Data/ui/Deletebricks.bmp";
-            else if(initialized_activity_==ActivityId::Fireworks)backdrop="Data/ui/DeleteFireworks.bmp";
-            else if(globals_.dispatcher.current_state==1)backdrop="Data/ui/deletegame.bmp";
+            else if(initialized_activity_==ActivityId::ParkDesigner)backdrop=bitmap<"Data/ui/Deleteallobjects.bmp">();
+            else if(initialized_activity_==ActivityId::BobsBand)backdrop=bitmap<"Data/ui/Deletebricks.bmp">();
+            else if(initialized_activity_==ActivityId::Fireworks)backdrop=bitmap<"Data/ui/DeleteFireworks.bmp">();
+            else if(globals_.dispatcher.current_state==1)backdrop=bitmap<"Data/ui/deletegame.bmp">();
             if(!backdrop){result.kind=FrameKind::ActivityFailed;result.error="unmapped original confirmation context";return result;}
             result.effects.draws.push_back({backdrop,0,0,{},true});
             const int x=input.pointer_x,y=input.pointer_y;
@@ -847,8 +848,8 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             if(input.click_pulse)modal_armed_=hit;
             if(hit>=0){
                 const bool pressed=input.pointer_button_held&&modal_armed_==hit;
-                const char* asset=hit==0?(pressed?"Data/ui/playagain/payesdep.bmp":"Data/ui/playagain/payessel.bmp"):
-                    (pressed?"Data/ui/playagain/panodep.bmp":"Data/ui/playagain/panosel.bmp");
+                const BitmapRef asset=hit==0?(pressed?bitmap<"Data/ui/playagain/payesdep.bmp">():bitmap<"Data/ui/playagain/payessel.bmp">()):
+                    (pressed?bitmap<"Data/ui/playagain/panodep.bmp">():bitmap<"Data/ui/playagain/panosel.bmp">());
                 result.effects.draws.push_back({asset,hit==0?220:334,260,{},true});
                 if(leave&&hit!=modal_hover_)
                     result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},453+hit,50,2});
@@ -1493,7 +1494,7 @@ GameFrame GameRoot::advance_impl(const ActivityFrameInput& sample) {
             const bool post_movie=std::any_of(result.effects.draws.begin(),
                 result.effects.draws.end(),[](const Draw& d){return d.after_activity_movie;});
             result.effects.draws.push_back({input.pointer_button_held?
-                "Data/ui/backreddep.bmp":"Data/ui/backred.bmp",574,418,{},true,{},post_movie});
+                bitmap<"Data/ui/backreddep.bmp">():bitmap<"Data/ui/backred.bmp">(),574,418,{},true,{},post_movie});
         }
         if(!shared_back_hover_)
             result.effects.audio.push_back({AudioOperation::ManagedSoundId,{},456,50,2});

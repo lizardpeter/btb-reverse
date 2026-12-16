@@ -112,7 +112,7 @@ bool NativeProfileScreenAdapter::end_frame(std::string& error) {
 }
 
 void NativeProfileScreenAdapter::draw_background() {
-    output_->draws.push_back({std::string(kBackground),0,0});
+    output_->draws.push_back({catalog_bitmap(kBackground),0,0});
 }
 void NativeProfileScreenAdapter::update_help_button() {}
 void NativeProfileScreenAdapter::update_help_hover(bool) {}
@@ -166,7 +166,7 @@ void NativeProfileScreenAdapter::draw_glyph(int code,int x,int y) {
     auto rect=brown_font_[static_cast<std::size_t>(code)];
     ++rect.bottom;
     output_->draws.push_back({
-        std::string(kBrownSheet),x,y,rect,true
+        catalog_bitmap(kBrownSheet),x,y,rect,true
     });
 }
 void NativeProfileScreenAdapter::draw_badge(int badge,int x,int y) {
@@ -175,7 +175,7 @@ void NativeProfileScreenAdapter::draw_badge(int badge,int x,int y) {
         return;
     }
     output_->draws.push_back({
-        std::string(kBadgeSheet),x,y,badges_[static_cast<std::size_t>(badge)],true
+        catalog_bitmap(kBadgeSheet),x,y,badges_[static_cast<std::size_t>(badge)],true
     });
 }
 void NativeProfileScreenAdapter::draw_button(int button,bool pressed) {
@@ -183,7 +183,7 @@ void NativeProfileScreenAdapter::draw_button(int button,bool pressed) {
     const auto index=static_cast<std::size_t>(button-5);
     const auto pos=kButtonPosition[index];
     output_->draws.push_back({
-        kButtonArt[index][pressed?1:0],pos[0],pos[1],{},true
+        catalog_bitmap(kButtonArt[index][pressed?1:0]),pos[0],pos[1],{},true
     });
 }
 void NativeProfileScreenAdapter::restore_quit_snapshot() {
@@ -213,7 +213,7 @@ void NativeProfileScreenAdapter::release_backing() {
     backing_present_=false;
 }
 void NativeProfileScreenAdapter::open_delete_overlay() {
-    output_->draws.push_back({"Data/ui/deletegame.bmp",0,0});
+    output_->draws.push_back({bitmap<"Data/ui/deletegame.bmp">(),0,0});
     output_->open_yes_no_confirmation=true;
 }
 void NativeProfileScreenAdapter::use_delete_cursor(bool on) {
