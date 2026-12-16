@@ -65,7 +65,7 @@ int main() {
     auto editor = root.advance({});
     assert(editor.kind == FrameKind::ActivityUpdated);
     assert(!editor.effects.draws.empty());
-    assert(editor.effects.draws[0].source_asset ==
+    assert(editor.effects.draws[0].bitmap.name() ==
            "Data\\SubGameFirework\\graph\\Bk_01e.bmp");
     assert(!editor.effects.draws[0].color_keyed);
 
